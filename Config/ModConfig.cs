@@ -1,0 +1,74 @@
+using StardewModdingAPI.Utilities;
+
+namespace PelicanPocket.Config;
+
+public enum MorningPopupMode
+{
+    Always,
+    SpecialDaysOnly,
+    Disabled
+}
+
+public sealed class ModConfig
+{
+    /// <summary>同时支持键盘（F2）和手柄（LB + Y）掏出/收起小手机。</summary>
+    public KeybindList TogglePhoneKeys { get; set; } = KeybindList.Parse("F2, LeftShoulder + Y");
+
+    /// <summary>是否在屏幕角落显示一个极简像素小手机图标（方便键鼠点击，可关闭）。</summary>
+    public bool ShowCornerBadge { get; set; } = true;
+
+    /// <summary>每天醒来时的晨间推送策略：Always / SpecialDaysOnly / Disabled。</summary>
+    public string MorningPopupMode { get; set; } = nameof(Config.MorningPopupMode.Always);
+
+    /// <summary>意向攻略 NPC 英文内部名列表（如 Abigail, Sebastian），可在游戏内人物页直接点选。</summary>
+    public List<string> TrackedNpcs { get; set; } = new();
+
+    /// <summary>当前锁定的任务标识（ID 或标题）。</summary>
+    public string PinnedQuestKey { get; set; } = "";
+
+    /// <summary>是否启用可选的多模型 AI 深度参谋（仅手动点击触发，平时 0 消耗）。</summary>
+    public bool AiEnabled { get; set; } = true;
+
+    /// <summary>AI 提供商预设：DeepSeek / OpenAI / Gemini / Claude / Qwen / Kimi / Zhipu / OpenRouter / Ollama / CustomOpenAI。</summary>
+    public string AiProvider { get; set; } = "DeepSeek";
+
+    /// <summary>API 密钥（仅存本地 config.json，勿分享给他人）。</summary>
+    public string AiApiKey { get; set; } = "";
+
+    /// <summary>可选自定义 BaseUrl（留空则使用所选提供商官方默认地址；填中转地址可覆盖）。</summary>
+    public string AiBaseUrl { get; set; } = "";
+
+    /// <summary>可选自定义模型名（留空则使用所选提供商的推荐性价比模型）。</summary>
+    public string AiModel { get; set; } = "";
+
+    /// <summary>AI 单次回答最大输出 Token 数，控制简短克制并节省费用。</summary>
+    public int AiMaxTokens { get; set; } = 450;
+
+    /// <summary>AI 请求超时时间（秒）。</summary>
+    public int AiTimeoutSeconds { get; set; } = 25;
+
+    public MorningPopupMode GetMorningPopupModeEnum()
+    {
+        return Enum.TryParse<MorningPopupMode>(this.MorningPopupMode, ignoreCase: true, out var parsed)
+            ? parsed
+            : Config.MorningPopupMode.Always;
+    }
+
+    public bool IsNpcTracked(string internalName)
+    {
+        return this.TrackedNpcs.Any(n => string.Equals(n, internalName, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public bool ToggleTrackedNpc(string internalName)
+    {
+        int idx = this.TrackedNpcs.FindIndex(n => string.Equals(n, internalName, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0)
+        {
+            this.TrackedNpcs.RemoveAt(idx);
+            return false;
+        }
+
+        this.TrackedNpcs.Add(internalName);
+        return true;
+    }
+}
