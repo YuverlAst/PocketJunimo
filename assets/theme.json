@@ -1,4 +1,6 @@
 {
+  "panelDock": "left",
+  "panelMarginX": 28,
   "panelWidth": 420,
   "panelMaxHeight": 490,
   "briefingWidth": 380,

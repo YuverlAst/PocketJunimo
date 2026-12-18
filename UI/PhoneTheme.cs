@@ -10,6 +10,8 @@ namespace PelicanPocket.UI;
 /// </summary>
 public sealed class ThemeMetrics
 {
+    [JsonPropertyName("panelDock")] public string PanelDock { get; set; } = "left";
+    [JsonPropertyName("panelMarginX")] public int PanelMarginX { get; set; } = 28;
     [JsonPropertyName("panelWidth")] public int PanelWidth { get; set; } = 420;
     [JsonPropertyName("panelMaxHeight")] public int PanelMaxHeight { get; set; } = 490;
     [JsonPropertyName("briefingWidth")] public int BriefingWidth { get; set; } = 380;

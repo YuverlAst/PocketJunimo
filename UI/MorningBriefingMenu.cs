@@ -54,7 +54,10 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
         this.width = Math.Min(m.BriefingWidth, vw - 48);
         this.height = Math.Min(m.BriefingMaxHeight + 80, vh - 64);
-        this.xPositionOnScreen = Math.Max(24, vw - this.width - 36);
+        int marginX = Math.Max(16, m.PanelMarginX);
+        this.xPositionOnScreen = string.Equals(m.PanelDock, "right", StringComparison.OrdinalIgnoreCase)
+            ? Math.Max(24, vw - this.width - marginX)
+            : marginX;
         this.yPositionOnScreen = Math.Max(32, (vh - this.height) / 2);
 
         UpdateButtons();

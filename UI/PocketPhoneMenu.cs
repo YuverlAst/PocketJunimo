@@ -115,7 +115,10 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
         this.width = Math.Min(m.PanelWidth, vw - 40);
         this.height = targetH;
-        this.xPositionOnScreen = Math.Max(20, vw - this.width - 36);
+        int marginX = Math.Max(16, m.PanelMarginX);
+        this.xPositionOnScreen = string.Equals(m.PanelDock, "right", StringComparison.OrdinalIgnoreCase)
+            ? Math.Max(20, vw - this.width - marginX)
+            : marginX;
         this.yPositionOnScreen = Math.Max(24, (vh - this.height) / 2);
 
         int innerX = this.xPositionOnScreen + 22;
