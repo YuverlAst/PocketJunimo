@@ -51,6 +51,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
     private int _scrollOffset;
     private int _maxScroll;
+    private int _lastContentHeight;
     private int _selectedIndex;
     private bool _closeHovered;
     private string _toastNotice = "";
@@ -96,28 +97,34 @@ public sealed class PocketPhoneMenu : IClickableMenu
         RecalculateLayout();
     }
 
-    private void RecalculateLayout()
+    private void RecalculateLayout(int? desiredContentHeight = null)
     {
         var m = _theme.Metrics;
         int vw = Game1.uiViewport.Width;
         int vh = Game1.uiViewport.Height;
 
+        var font = Game1.smallFont;
+        int headerH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "中", m.HeaderScale).Height);
+        int tabH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "今日", m.TabScale).Height) + 12;
+        int footerH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "中", m.CaptionScale).Height) + 8;
+        int chromeHeight = 20 + headerH + 8 + tabH + 8 + 18 + footerH;
+
+        int maxPanelH = Math.Min(m.PanelMaxHeight, vh - 48);
+        int targetH = desiredContentHeight.HasValue
+            ? Math.Clamp(chromeHeight + desiredContentHeight.Value, Math.Min(300, maxPanelH), maxPanelH)
+            : maxPanelH;
+
         this.width = Math.Min(m.PanelWidth, vw - 40);
-        this.height = Math.Min(m.PanelMaxHeight, vh - 48);
+        this.height = targetH;
         this.xPositionOnScreen = Math.Max(20, vw - this.width - 36);
         this.yPositionOnScreen = Math.Max(24, (vh - this.height) / 2);
 
         int innerX = this.xPositionOnScreen + 22;
         int innerW = this.width - 44;
 
-        var font = Game1.smallFont;
-        int headerH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "中", m.HeaderScale).Height);
-        int tabH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "今日", m.TabScale).Height) + 14;
-        int footerH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "中", m.CaptionScale).Height) + 10;
+        _closeBtnRect = new Rectangle(this.xPositionOnScreen + this.width - 50, this.yPositionOnScreen + 15, 34, 34);
 
-        _closeBtnRect = new Rectangle(this.xPositionOnScreen + this.width - 52, this.yPositionOnScreen + 16, 36, 36);
-
-        int tabY = this.yPositionOnScreen + 20 + headerH + 10;
+        int tabY = this.yPositionOnScreen + 20 + headerH + 8;
         int tabGap = 6;
         int tabW = (innerW - tabGap * 3) / 4;
         for (int i = 0; i < 4; i++)
@@ -364,13 +371,17 @@ public sealed class PocketPhoneMenu : IClickableMenu
         var m = _theme.Metrics;
         var outer = new Rectangle(this.xPositionOnScreen, this.yPositionOnScreen, this.width, this.height);
 
-        // 1. 星露谷原版手绘木纹九宫格主框架
+        // 1. 星露谷原版手绘木纹九宫格主框架与原版像素叉号（保持 PointClamp 像素锐利）
         TextWrapHelper.DrawStardewWoodFrame(b, outer);
-
-        // 2. 简洁顶部标题栏 + 原版像素关闭按钮
-        string title = $"鹈鹕镇掌中宝 · {AdvisorRuleEngine.FormatSeasonZh(_dayCtx.Season)}{_dayCtx.DayOfMonth}日 {AdvisorRuleEngine.FormatTime(_dayCtx.TimeOfDay)}";
-        TextWrapHelper.DrawScaledText(b, font, title, new Vector2(outer.X + 24, outer.Y + 20), _theme.HeaderText, m.HeaderScale);
         TextWrapHelper.DrawStardewCloseButton(b, _closeBtnRect, _closeHovered);
+
+        // 切换平滑采样绘制缩放中文字体，避免点采样丢失汉字笔画
+        b.End();
+        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
+
+        // 2. 简洁顶部标题栏
+        string title = $"掌中宝 · {AdvisorRuleEngine.FormatSeasonZh(_dayCtx.Season)}{_dayCtx.DayOfMonth}日 {AdvisorRuleEngine.FormatTime(_dayCtx.TimeOfDay)}";
+        TextWrapHelper.DrawScaledText(b, font, title, new Vector2(outer.X + 24, outer.Y + 20), _theme.HeaderText, m.HeaderScale);
 
         // 3. 顶部 4 个扁平 Tab（无粗硬黑框，柔和暖羊皮纸风格）
         for (int i = 0; i < 4; i++)
@@ -396,6 +407,11 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
         _cards.Clear();
         int totalHeight = DrawActiveTabContentWithScissor(b, font);
+        if (Math.Abs(totalHeight - _lastContentHeight) > 6)
+        {
+            _lastContentHeight = totalHeight;
+            RecalculateLayout(totalHeight);
+        }
         _maxScroll = Math.Max(0, totalHeight - (_viewportRect.Height - 10));
         _scrollOffset = Math.Clamp(_scrollOffset, 0, _maxScroll);
         if (_cards.Count > 0)
@@ -410,14 +426,17 @@ public sealed class PocketPhoneMenu : IClickableMenu
             b.Draw(Game1.staminaRect, new Rectangle(_viewportRect.Right - 5, thumbY, 4, thumbH), _theme.TabBorder * 0.75f);
         }
 
-        // 5. 底部极简提示条（热重载提示优先展示 2 秒）
+        // 5. 底部极简提示条（仅保留一行全局提示，去掉卡片内重复文字）
         string footer = _toastTicks > 0
             ? _toastNotice
             : (Game1.options.gamepadControls
-                ? "[LB/RB]切页  [↑↓]选卡  [A]展开  [X]锁定/关注  [B]收起"
-                : "点击展开详情  |  滚轮滑动  |  F5 热重载样式  |  右键/ESC 收起");
-        int footerY = _viewportRect.Bottom + 7;
+                ? "LB/RB切页  A展开  X追踪/关注  B收起"
+                : "点击卡片展开  |  滚轮滑动  |  F5刷新  |  ESC收起");
+        int footerY = _viewportRect.Bottom + 6;
         TextWrapHelper.DrawScaledText(b, font, footer, new Vector2(_viewportRect.X + 2, footerY), _toastTicks > 0 ? _theme.AccentGreen : _theme.FooterText, m.CaptionScale);
+
+        b.End();
+        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
 
         if (!Game1.options.hardwareCursor)
             this.drawMouse(b);
@@ -433,7 +452,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
         b.End();
         b.GraphicsDevice.ScissorRectangle = clipRect;
-        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, ScissorRasterizer);
+        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, ScissorRasterizer);
 
         int startX = _viewportRect.X + 6;
         int contentW = _viewportRect.Width - 18;
@@ -451,7 +470,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
         b.End();
         b.GraphicsDevice.ScissorRectangle = prevScissor;
-        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
+        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
 
         return curY - originY + 12;
     }
@@ -515,8 +534,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
         var m = _theme.Metrics;
         TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
 
-        // 顶部一行干净概览
-        string summary = $"天气：{AdvisorRuleEngine.FormatWeatherZh(_dayCtx)}   运势：{AdvisorRuleEngine.FormatLuckLabel(_dayCtx.DailyLuck)}   本季剩 {_dayCtx.DaysLeftInSeason} 天";
+        // 顶部一行干净概览（使用半角 | 保证中文字体完整显示）
+        string summary = $"天气：{AdvisorRuleEngine.FormatWeatherZh(_dayCtx)}  |  运势：{AdvisorRuleEngine.FormatLuckLabel(_dayCtx.DailyLuck)}  |  本季剩 {_dayCtx.DaysLeftInSeason} 天";
         var sumLines = CardLayoutEngine.WrapText(summary, m.BodyScale, w - 12, Measure);
         int sumLineH = CardLayoutEngine.ComputeLineHeight(m.BodyScale, 4, Measure);
         int sumY = y;
@@ -544,14 +563,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
             var spec = new CardSpec
             {
                 HeaderTag = tip.Tag,
-                Title = tip.Title,
-                BodyBlocks = blocks,
-                FooterCaption = level switch
-                {
-                    1 => "点按展开详情 (1/3)",
-                    2 => "点按查看策略建议 (2/3)",
-                    _ => "点按收起至轻提示 (3/3)"
-                }
+                Title = $"{tip.Title} ({level}/3)",
+                BodyBlocks = blocks
             };
 
             var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
@@ -598,9 +611,9 @@ public sealed class PocketPhoneMenu : IClickableMenu
             if (!string.IsNullOrWhiteSpace(q.TargetItemName))
             {
                 string chestSummary = q.ChestHits.Count > 0
-                    ? string.Join("，", q.ChestHits.Take(3).Select(h => $"{h.LocationLabel}×{h.Count}"))
+                    ? string.Join("，", q.ChestHits.Take(3).Select(h => $"{h.LocationLabel}x{h.Count}"))
                     : "仓库无";
-                string stockText = $"目标：{q.TargetItemName}×{q.RequiredCount}｜背包 {q.BackpackCount}｜{chestSummary}";
+                string stockText = $"目标：{q.TargetItemName}x{q.RequiredCount} | 背包 {q.BackpackCount} | {chestSummary}";
                 blocks.Add(new TextBlockSpec
                 {
                     Text = stockText,
@@ -627,19 +640,13 @@ public sealed class PocketPhoneMenu : IClickableMenu
             if (level >= 3 && !string.IsNullOrWhiteSpace(q.HintLevel3))
                 blocks.Add(new TextBlockSpec { Text = $"策略 · {q.HintLevel3}", Scale = m.BodyScale, ColorRole = "green" });
 
-            string pinLabel = q.IsPinned ? "已锁定" : "锁定";
+            string pinLabel = q.IsPinned ? "追踪中" : "追踪";
             var spec = new CardSpec
             {
-                HeaderTag = q.IsPinned ? "锁定" : "",
-                Title = q.Title,
+                HeaderTag = q.IsPinned ? "追踪中" : "",
+                Title = $"{q.Title} ({level}/3)",
                 ActionButtonLabel = pinLabel,
-                BodyBlocks = blocks,
-                FooterCaption = level switch
-                {
-                    1 => "点按展开精确获取与日程 (1/3)",
-                    2 => "点按展开策略与献祭取舍 (2/3)",
-                    _ => "点按收起至轻线索 (3/3)"
-                }
+                BodyBlocks = blocks
             };
 
             var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
@@ -749,10 +756,9 @@ public sealed class PocketPhoneMenu : IClickableMenu
             var spec = new CardSpec
             {
                 HeaderTag = npc.IsBirthdayToday ? "生日" : "",
-                Title = $"{npc.DisplayName}  ♥{npc.FriendshipHearts}",
+                Title = $"{npc.DisplayName} · {npc.FriendshipHearts}心",
                 ActionButtonLabel = trackLabel,
-                BodyBlocks = blocks,
-                FooterCaption = expanded ? "点按收起未拥有礼物与完整日程" : "点按展开完整日程与未拥有喜爱礼物"
+                BodyBlocks = blocks
             };
 
             var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
@@ -821,7 +827,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
             bool selected = _cards.Count == _selectedIndex;
             var spec = new CardSpec
             {
-                Title = isLoading ? $"请求中 · {title}" : $"▶ {title}",
+                Title = isLoading ? $"请求中 · {title}" : $"> {title}",
                 BodyBlocks = new List<TextBlockSpec>
                 {
                     new() { Text = desc, Scale = m.CaptionScale, ColorRole = "muted" }
@@ -860,6 +866,6 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
     private static string FormatGiftMatch(GiftMatchItem item)
     {
-        return item.IsLoved ? $"★{item.DisplayName}" : item.DisplayName;
+        return item.IsLoved ? $"{item.DisplayName}(最爱)" : item.DisplayName;
     }
 }

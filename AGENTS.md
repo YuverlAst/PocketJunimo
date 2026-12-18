@@ -34,9 +34,10 @@
 ## 质量护栏（已自动化拦截）
 | 规则 | 由什么拦住 |
 |---|---|
-| 中文 UI 零越界、零重叠、字号偏小且留白充足 | `CardLayoutEngine` + `LayoutAndConfigTests` |
+| 中文 UI 零越界、零重叠、字号清晰且紧凑 | `CardLayoutEngine` + `LayoutAndConfigTests` |
+| 严禁星露谷中文字体缺字元（`♥`/`★`/`｜`/`▶`/`⏳`/`→`） | `UiAndCoreSource_DoesNotContainMissingStardewFontGlyphs` |
 | 手柄快捷键必须用 `ControllerY`/`RightStick`，禁写键盘 `Y` | `DefaultToggleKeybinds_UsesControllerYNotKeyboardY` |
-| 审美红线（原版木框、少嵌套边框、无大块绿药丸） | `DESIGN.md` + 可热重载 `assets/theme.json` |
+| 审美红线（原版木框、紧凑尺寸、去冗杂提示） | `DESIGN.md` + 可热重载 `assets/theme.json` |
 
 ## 环境信息
 - 目标游戏：Steam 版 Stardew Valley `1.6.15`（默认路径 `D:\Steam\steamapps\common\Stardew Valley`，可通过 `GamePath` 属性覆盖）

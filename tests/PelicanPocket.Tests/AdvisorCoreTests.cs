@@ -207,7 +207,7 @@ public sealed class AdvisorCoreTests
 
         Assert.Contains("春季12日", prompt);
         Assert.Contains("鹈鹕镇广场", prompt);
-        Assert.Contains("[已锁定]送鱼", prompt);
+        Assert.Contains("[追踪中]送鱼", prompt);
         Assert.Contains("阿比盖尔", prompt);
         Assert.True(prompt.Length < 1000);
     }

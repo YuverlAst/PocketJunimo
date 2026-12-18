@@ -174,9 +174,9 @@ public sealed class MorningBriefingMenu : IClickableMenu
         int headerLineH = CardLayoutEngine.ComputeLineHeight(m.HeaderScale, m.LineSpacing, Measure);
         int subLineH = CardLayoutEngine.ComputeLineHeight(m.BodyScale, m.LineSpacing, Measure);
 
-        string weatherLuck = $"天气：{AdvisorRuleEngine.FormatWeatherZh(_dayCtx)}  ｜  运势：{AdvisorRuleEngine.FormatLuckLabel(_dayCtx.DailyLuck)}";
+        string weatherLuck = $"天气：{AdvisorRuleEngine.FormatWeatherZh(_dayCtx)}  |  运势：{AdvisorRuleEngine.FormatLuckLabel(_dayCtx.DailyLuck)}";
         if (_dayCtx.IsFestivalToday)
-            weatherLuck += $"  ｜  {_dayCtx.FestivalName}";
+            weatherLuck += $"  |  {_dayCtx.FestivalName}";
         var wlLines = CardLayoutEngine.WrapText(weatherLuck, m.BodyScale, innerW, Measure);
 
         int cursorOffset = 22 + headerLineH + 4 + wlLines.Count * subLineH + 10;
@@ -208,7 +208,7 @@ public sealed class MorningBriefingMenu : IClickableMenu
             string giftText = bestGift is not null
                 ? $"可送：{bestGift.DisplayName}（{bestGift.SourceLabel}）"
                 : "暂无现成喜爱礼物";
-            string npcLine = $"关注 · {focusNpc.DisplayName}{bdayTag}：{focusNpc.CurrentLocationName}｜{giftText}";
+            string npcLine = $"关注 · {focusNpc.DisplayName}{bdayTag}：{focusNpc.CurrentLocationName} | {giftText}";
             npcLines = CardLayoutEngine.WrapText(npcLine, m.CaptionScale, innerW, Measure);
             int npcLineH = CardLayoutEngine.ComputeLineHeight(m.CaptionScale, 4, Measure);
             cursorOffset += npcLines.Count * npcLineH + 8;
@@ -224,6 +224,10 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
         var outer = new Rectangle(this.xPositionOnScreen, this.yPositionOnScreen, this.width, this.height);
         TextWrapHelper.DrawStardewWoodFrame(b, outer);
+
+        // 切换平滑采样绘制缩放中文字体，保证笔画清晰
+        b.End();
+        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
 
         int contentX = outer.X + 24;
         int curY = outer.Y + 22;
@@ -273,6 +277,9 @@ public sealed class MorningBriefingMenu : IClickableMenu
         // 5. 底部按钮
         DrawActionButton(b, font, _openButton, Game1.options.gamepadControls ? "[A] 打开掌中宝" : "打开掌中宝", _focusedButton == 0, _theme.AccentGreen, m.BodyScale);
         DrawActionButton(b, font, _closeButton, Game1.options.gamepadControls ? "[B] 收起" : "收起 (ESC)", _focusedButton == 1, _theme.TabInactiveBg, m.BodyScale, darkText: _focusedButton != 1);
+
+        b.End();
+        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
 
         if (!Game1.options.hardwareCursor)
             this.drawMouse(b);

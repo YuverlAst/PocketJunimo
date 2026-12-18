@@ -34,10 +34,12 @@ public sealed class LayoutAndConfigTests
         var metrics = JsonSerializer.Deserialize<ThemeMetrics>(json);
 
         Assert.NotNull(metrics);
-        Assert.InRange(metrics!.BodyScale, 0.60f, 0.82f);
-        Assert.InRange(metrics.CaptionScale, 0.55f, 0.75f);
-        Assert.True(metrics.LineSpacing >= 5, "行间距应 >= 5px 以保证呼吸感");
-        Assert.True(metrics.CardPaddingY >= 10, "卡片上下内边距应 >= 10px");
+        Assert.InRange(metrics!.PanelWidth, 360, 460);
+        Assert.InRange(metrics.PanelMaxHeight, 400, 540);
+        Assert.InRange(metrics.BodyScale, 0.78f, 0.90f);
+        Assert.InRange(metrics.CaptionScale, 0.70f, 0.82f);
+        Assert.True(metrics.LineSpacing >= 4, "行间距应 >= 4px 以保证呼吸感");
+        Assert.True(metrics.CardPaddingY >= 8, "卡片上下内边距应 >= 8px");
     }
 
     [Fact]
@@ -106,5 +108,31 @@ public sealed class LayoutAndConfigTests
         Assert.Contains("ControllerY", binds);
         Assert.Contains("RightStick", binds);
         Assert.DoesNotContain("LeftShoulder + Y", binds);
+    }
+
+    [Fact]
+    public void UiAndCoreSource_DoesNotContainMissingStardewFontGlyphs()
+    {
+        // 星露谷中文 smallFont 缺失这些字符（如 ♥ 会错绘为 ×、｜ 会消失）
+        char[] forbiddenGlyphs = { '♥', '★', '｜', '▶', '⏳', '→' };
+        string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        string[] dirsToScan = { Path.Combine(repoRoot, "UI"), Path.Combine(repoRoot, "Core") };
+
+        var violations = new List<string>();
+        foreach (string dir in dirsToScan)
+        {
+            Assert.True(Directory.Exists(dir), $"源码目录不存在: {dir}");
+            foreach (string file in Directory.GetFiles(dir, "*.cs"))
+            {
+                string content = File.ReadAllText(file);
+                foreach (char bad in forbiddenGlyphs)
+                {
+                    if (content.Contains(bad))
+                        violations.Add($"{Path.GetFileName(file)} 包含星露谷缺字字符 '{bad}'");
+                }
+            }
+        }
+
+        Assert.True(violations.Count == 0, string.Join("; ", violations));
     }
 }

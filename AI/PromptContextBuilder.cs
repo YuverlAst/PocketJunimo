@@ -27,8 +27,8 @@ public static class PromptContextBuilder
     {
         var sb = new StringBuilder();
         sb.AppendLine($"【当前状态】第{ctx.Year}年 {AdvisorRuleEngine.FormatSeasonZh(ctx.Season)}{ctx.DayOfMonth}日 {AdvisorRuleEngine.FormatTime(ctx.TimeOfDay)}");
-        sb.AppendLine($"天气：{AdvisorRuleEngine.FormatWeatherZh(ctx)}｜运势：{AdvisorRuleEngine.FormatLuckLabel(ctx.DailyLuck)}｜位置：{ctx.CurrentLocationName}");
-        sb.AppendLine($"金钱：{ctx.Money}g｜体力：{ctx.Stamina}/{ctx.MaxStamina}｜背包空位：{ctx.FreeInventorySlots}｜本季剩 {ctx.DaysLeftInSeason} 天");
+        sb.AppendLine($"天气：{AdvisorRuleEngine.FormatWeatherZh(ctx)} | 运势：{AdvisorRuleEngine.FormatLuckLabel(ctx.DailyLuck)} | 位置：{ctx.CurrentLocationName}");
+        sb.AppendLine($"金钱：{ctx.Money}g | 体力：{ctx.Stamina}/{ctx.MaxStamina} | 背包空位：{ctx.FreeInventorySlots} | 本季剩 {ctx.DaysLeftInSeason} 天");
 
         if (ctx.IsFestivalToday)
             sb.AppendLine($"今日节日：{ctx.FestivalName}");
@@ -51,7 +51,7 @@ public static class PromptContextBuilder
             sb.AppendLine("【进行中任务】");
             foreach (var q in activeQuests)
             {
-                string pin = q.IsPinned ? "[已锁定]" : "";
+                string pin = q.IsPinned ? "[追踪中]" : "";
                 string stock = string.IsNullOrWhiteSpace(q.TargetItemName)
                     ? ""
                     : $"（目标:{q.TargetItemName}×{q.RequiredCount}，背包{q.BackpackCount}，仓库{q.TotalOwned - q.BackpackCount}）";

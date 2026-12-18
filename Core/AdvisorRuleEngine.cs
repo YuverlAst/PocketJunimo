@@ -131,7 +131,7 @@ public sealed class AdvisorRuleEngine
                 Tag = "今日倾向",
                 Title = ctx.DailyLuck >= 0.02 ? "下矿与升级优先" : "钓鱼与社交优先",
                 Level1 = l1,
-                Level2 = $"冬季剩余 {ctx.DaysLeftInSeason} 天｜今日运势：{luckLabel}。",
+                Level2 = $"冬季剩余 {ctx.DaysLeftInSeason} 天 | 今日运势：{luckLabel}。",
                 Level3 = "冬季升级水壶和锄头不会耽误农作物；顺路可清空矿井 120 层并推进意向 NPC 好感。",
                 Priority = 70
             };
@@ -147,7 +147,7 @@ public sealed class AdvisorRuleEngine
                     Tag = "今日倾向",
                     Title = "下矿 / 钓鱼（省下浇水体力）",
                     Level1 = "雨天免去浇水，加上今天运势不错，下矿冲层或去水边碰运气都很顺。",
-                    Level2 = $"天气：雨天｜运势：{luckLabel}｜本季剩余 {ctx.DaysLeftInSeason} 天。",
+                    Level2 = $"天气：雨天 | 运势：{luckLabel} | 本季剩余 {ctx.DaysLeftInSeason} 天。",
                     Level3 = "若本季献祭雨天鱼还没齐，可先花半天钓鱼，再拿剩余体力进矿洞刷矿石与梯子。",
                     Priority = 72
                 };
@@ -159,7 +159,7 @@ public sealed class AdvisorRuleEngine
                 Tag = "今日倾向",
                 Title = "钓鱼 / 整理农场（雨天免浇水）",
                 Level1 = "今天下雨不用浇水，省下的体力拿去钓鱼、砍树或跑跑任务挺划算。",
-                Level2 = $"天气：雨天｜运势：{luckLabel}｜本季剩余 {ctx.DaysLeftInSeason} 天。",
+                Level2 = $"天气：雨天 | 运势：{luckLabel} | 本季剩余 {ctx.DaysLeftInSeason} 天。",
                 Level3 = "运势不算特别旺，与其硬冲深矿层，不如把雨天限定鱼和日常材料补齐。",
                 Priority = 72
             };
@@ -173,7 +173,7 @@ public sealed class AdvisorRuleEngine
                 Tag = "今日倾向",
                 Title = "大吉日：适合下矿冲层",
                 Level1 = "今天运势很旺，照料完田地后非常适合进矿洞探险或开晶球。",
-                Level2 = $"天气：晴朗｜运势：{luckLabel}（+{ctx.DailyLuck:0.000}）｜本季剩余 {ctx.DaysLeftInSeason} 天。",
+                Level2 = $"天气：晴朗 | 运势：{luckLabel}（+{ctx.DailyLuck:0.000}） | 本季剩余 {ctx.DaysLeftInSeason} 天。",
                 Level3 = "大吉日矿洞出梯子、矿脉与宝箱的概率明显提升，带上树莓/黑莓等口粮多冲几层电梯很赚。",
                 Priority = 72
             };
@@ -187,7 +187,7 @@ public sealed class AdvisorRuleEngine
                 Tag = "今日倾向",
                 Title = "农务 / 钓鱼 / 社交（运势偏低）",
                 Level1 = "今天运势有点低迷，不如安心打理农田、钓鱼或找镇上朋友聊聊天。",
-                Level2 = $"天气：晴朗｜运势：{luckLabel}（{ctx.DailyLuck:0.000}）｜本季剩余 {ctx.DaysLeftInSeason} 天。",
+                Level2 = $"天气：晴朗 | 运势：{luckLabel}（{ctx.DailyLuck:0.000}） | 本季剩余 {ctx.DaysLeftInSeason} 天。",
                 Level3 = "运势低时下矿找梯子较费体力，改做确定性收益高的种田、伐木、钓鱼或送礼更省心。",
                 Priority = 70
             };
@@ -199,7 +199,7 @@ public sealed class AdvisorRuleEngine
             Tag = "今日倾向",
             Title = "稳步种田 / 顺路社交与钓鱼",
             Level1 = "今天风和日丽、运势平稳，按自己节奏打理农田、跑任务或去水边转转就好。",
-            Level2 = $"天气：晴朗｜运势：{luckLabel}｜本季剩余 {ctx.DaysLeftInSeason} 天。",
+            Level2 = $"天气：晴朗 | 运势：{luckLabel} | 本季剩余 {ctx.DaysLeftInSeason} 天。",
             Level3 = ctx.DaysLeftInSeason <= 4
                 ? $"距换季仅剩 {ctx.DaysLeftInSeason} 天，别再误种生长期超过剩余天数的常规作物。"
                 : "平运势日适合稳步推进农场整理、补木头石头、顺路给意向 NPC 送礼。",

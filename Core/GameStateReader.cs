@@ -297,7 +297,7 @@ public sealed class GameStateReader
             .ToList();
 
         string areaL1 = $"目前在「{currentLoc}」，今日常去：{string.Join(" / ", distinctAreas)}";
-        string scheduleL2 = string.Join(" → ", ordered.Select(kv =>
+        string scheduleL2 = string.Join(" -> ", ordered.Select(kv =>
             $"{AdvisorRuleEngine.FormatTime(kv.Key)} {LocationNameMapper.GetReadableName(kv.Value.targetLocationName)}"));
 
         return (areaL1, scheduleL2);

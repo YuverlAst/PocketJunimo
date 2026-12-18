@@ -10,20 +10,20 @@ namespace PelicanPocket.UI;
 /// </summary>
 public sealed class ThemeMetrics
 {
-    [JsonPropertyName("panelWidth")] public int PanelWidth { get; set; } = 520;
-    [JsonPropertyName("panelMaxHeight")] public int PanelMaxHeight { get; set; } = 640;
-    [JsonPropertyName("briefingWidth")] public int BriefingWidth { get; set; } = 420;
-    [JsonPropertyName("briefingMaxHeight")] public int BriefingMaxHeight { get; set; } = 400;
-    [JsonPropertyName("headerScale")] public float HeaderScale { get; set; } = 0.78f;
-    [JsonPropertyName("tabScale")] public float TabScale { get; set; } = 0.78f;
-    [JsonPropertyName("titleScale")] public float TitleScale { get; set; } = 0.80f;
-    [JsonPropertyName("bodyScale")] public float BodyScale { get; set; } = 0.72f;
-    [JsonPropertyName("captionScale")] public float CaptionScale { get; set; } = 0.65f;
-    [JsonPropertyName("lineSpacing")] public int LineSpacing { get; set; } = 6;
-    [JsonPropertyName("blockGap")] public int BlockGap { get; set; } = 7;
-    [JsonPropertyName("cardPaddingX")] public int CardPaddingX { get; set; } = 14;
-    [JsonPropertyName("cardPaddingY")] public int CardPaddingY { get; set; } = 11;
-    [JsonPropertyName("cardGap")] public int CardGap { get; set; } = 10;
+    [JsonPropertyName("panelWidth")] public int PanelWidth { get; set; } = 420;
+    [JsonPropertyName("panelMaxHeight")] public int PanelMaxHeight { get; set; } = 490;
+    [JsonPropertyName("briefingWidth")] public int BriefingWidth { get; set; } = 380;
+    [JsonPropertyName("briefingMaxHeight")] public int BriefingMaxHeight { get; set; } = 360;
+    [JsonPropertyName("headerScale")] public float HeaderScale { get; set; } = 0.84f;
+    [JsonPropertyName("tabScale")] public float TabScale { get; set; } = 0.84f;
+    [JsonPropertyName("titleScale")] public float TitleScale { get; set; } = 0.86f;
+    [JsonPropertyName("bodyScale")] public float BodyScale { get; set; } = 0.82f;
+    [JsonPropertyName("captionScale")] public float CaptionScale { get; set; } = 0.74f;
+    [JsonPropertyName("lineSpacing")] public int LineSpacing { get; set; } = 5;
+    [JsonPropertyName("blockGap")] public int BlockGap { get; set; } = 6;
+    [JsonPropertyName("cardPaddingX")] public int CardPaddingX { get; set; } = 12;
+    [JsonPropertyName("cardPaddingY")] public int CardPaddingY { get; set; } = 9;
+    [JsonPropertyName("cardGap")] public int CardGap { get; set; } = 8;
     [JsonPropertyName("colors")] public Dictionary<string, string> Colors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
