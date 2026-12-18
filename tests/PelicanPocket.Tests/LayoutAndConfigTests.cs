@@ -53,6 +53,7 @@ public sealed class LayoutAndConfigTests
             HeaderTag = "今日倾向",
             Title = "这是一个刻意拉长的中文任务标题测试右侧按钮绝不撞车",
             ActionButtonLabel = "已锁定",
+            FriendshipHearts = 4,
             BodyBlocks = new List<TextBlockSpec>
             {
                 new() { Text = "今天运势很旺，照料完田地后非常适合进矿洞探险或开晶球。", Scale = metrics.BodyScale, ColorRole = "primary" },
@@ -70,12 +71,14 @@ public sealed class LayoutAndConfigTests
             layout.TitleBlock.Bounds.Right + 6 <= layout.ActionButtonBounds!.Value.X,
             $"标题右边界 {layout.TitleBlock.Bounds.Right} 撞上按钮左边界 {layout.ActionButtonBounds.Value.X}");
 
-        // 2. 第一段正文严格位于标题和按钮下方，不压字
+        // 2. 好感红心行位于标题和按钮下方，首段正文位于红心行下方，绝不压字
         int headerBottom = Math.Max(layout.TitleBlock.Bounds.Bottom, layout.ActionButtonBounds.Value.Bottom);
+        Assert.NotNull(layout.HeartRowBounds);
+        Assert.True(layout.HeartRowBounds!.Value.Y >= headerBottom + metrics.BlockGap, "好感红心行与标题重叠");
         Assert.True(layout.BodyBlocks.Count == 3);
         Assert.True(
-            layout.BodyBlocks[0].Bounds.Y >= headerBottom + metrics.BlockGap,
-            "首段正文与标题或按钮重叠");
+            layout.BodyBlocks[0].Bounds.Y >= layout.HeartRowBounds.Value.Bottom + metrics.BlockGap,
+            "首段正文与好感红心行重叠");
 
         // 3. 所有正文块内部无横向溢出，相邻块严格不重叠
         int maxInnerRight = layout.CardBounds.Right - metrics.CardPaddingX;

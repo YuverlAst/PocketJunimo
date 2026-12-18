@@ -527,6 +527,16 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
         TextWrapHelper.DrawLaidOutBlock(b, font, layout.TitleBlock, ResolveRoleColor("title", isAlert));
 
+        if (layout.HeartRowBounds.HasValue && layout.FriendshipHearts.HasValue)
+        {
+            // 用 PointClamp 保持星露谷原版像素小红心锐利清晰
+            b.End();
+            b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, ScissorRasterizer);
+            TextWrapHelper.DrawFriendshipHearts(b, TextWrapHelper.ToXnaRect(layout.HeartRowBounds.Value), layout.FriendshipHearts.Value);
+            b.End();
+            b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, ScissorRasterizer);
+        }
+
         if (layout.ActionButtonBounds.HasValue && !string.IsNullOrWhiteSpace(actionBtnLabel))
         {
             var btnRect = TextWrapHelper.ToXnaRect(layout.ActionButtonBounds.Value);
@@ -776,7 +786,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
             var spec = new CardSpec
             {
                 HeaderTag = npc.IsBirthdayToday ? "生日" : "",
-                Title = $"{npc.DisplayName} · {npc.FriendshipHearts}心",
+                Title = npc.DisplayName,
+                FriendshipHearts = npc.FriendshipHearts,
                 ActionButtonLabel = trackLabel,
                 BodyBlocks = blocks
             };

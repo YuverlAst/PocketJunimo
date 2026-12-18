@@ -22,6 +22,8 @@ public sealed class CardSpec
     public string HeaderTag { get; init; } = "";
     public string Title { get; init; } = "";
     public string ActionButtonLabel { get; init; } = "";
+    /// <summary>可选好感度心数；>=0 时在标题下方绘制星露谷原版像素红心条。</summary>
+    public int? FriendshipHearts { get; init; }
     public List<TextBlockSpec> BodyBlocks { get; init; } = new();
     public string FooterCaption { get; init; } = "";
 }
@@ -39,6 +41,8 @@ public sealed class CardLayoutResult
 {
     public LayoutRect CardBounds { get; init; }
     public LayoutRect? ActionButtonBounds { get; init; }
+    public LayoutRect? HeartRowBounds { get; init; }
+    public int? FriendshipHearts { get; init; }
     public LaidOutTextBlock TitleBlock { get; init; } = new();
     public List<LaidOutTextBlock> BodyBlocks { get; init; } = new();
     public LaidOutTextBlock? FooterBlock { get; init; }
@@ -143,6 +147,20 @@ public static class CardLayoutEngine
 
         curY = headerRowBottom + metrics.BlockGap;
 
+        // 2.5 可选星露谷原版像素好感红心行
+        LayoutRect? heartRowBounds = null;
+        if (spec.FriendshipHearts.HasValue)
+        {
+            int hearts = Math.Max(0, spec.FriendshipHearts.Value);
+            int maxHearts = hearts > 10 ? 14 : 10;
+            int heartW = 14;
+            int heartH = 12;
+            int gap = 3;
+            int rowW = maxHearts * heartW + (maxHearts - 1) * gap;
+            heartRowBounds = new LayoutRect(innerX, curY, Math.Min(rowW, innerW), heartH);
+            curY += heartH + metrics.BlockGap;
+        }
+
         // 3. 正文块（L1 / L2 / L3 或库存/日程等）
         var bodyResults = new List<LaidOutTextBlock>();
         foreach (var block in spec.BodyBlocks)
@@ -201,6 +219,8 @@ public static class CardLayoutEngine
         {
             CardBounds = new LayoutRect(cardX, cardY, cardWidth, totalH),
             ActionButtonBounds = actionBtnRect,
+            HeartRowBounds = heartRowBounds,
+            FriendshipHearts = spec.FriendshipHearts,
             TitleBlock = titleBlock,
             BodyBlocks = bodyResults,
             FooterBlock = footerBlock

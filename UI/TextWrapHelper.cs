@@ -103,4 +103,37 @@ public static class TextWrapHelper
     }
 
     public static Rectangle ToXnaRect(LayoutRect r) => new(r.X, r.Y, r.Width, r.Height);
+
+    /// <summary>
+    /// 使用星露谷原版 SocialPage 像素小红心贴图绘制好感度（实心红心 + 空心灰心）。
+    /// </summary>
+    public static void DrawFriendshipHearts(SpriteBatch b, Rectangle rowBounds, int filledHearts)
+    {
+        int clamped = Math.Max(0, filledHearts);
+        int maxHearts = clamped > 10 ? 14 : 10;
+        var fullHeartSrc = new Rectangle(211, 428, 7, 6);
+        var emptyHeartSrc = new Rectangle(218, 428, 7, 6);
+
+        const float scale = 2f; // 7x6 -> 14x12 像素，清晰锐利
+        const int stepX = 17;   // 14px + 3px 间距
+
+        for (int i = 0; i < maxHearts; i++)
+        {
+            int hx = rowBounds.X + i * stepX;
+            if (hx + 14 > rowBounds.Right + 2)
+                break;
+
+            var src = i < clamped ? fullHeartSrc : emptyHeartSrc;
+            b.Draw(
+                Game1.mouseCursors,
+                new Vector2(hx, rowBounds.Y),
+                src,
+                Color.White,
+                0f,
+                Vector2.Zero,
+                scale,
+                SpriteEffects.None,
+                0.92f);
+        }
+    }
 }
