@@ -1,0 +1,267 @@
+using PelicanPocket.Knowledge;
+
+namespace PelicanPocket.Core;
+
+/// <summary>
+/// 确定性本地规则引擎（0 费用、毫秒级、完全可离线测试）。
+/// 按用户核验的 1.6 策略规则生成每日活动倾向与渐进式提示。
+/// </summary>
+public sealed class AdvisorRuleEngine
+{
+    private readonly GuideRepository _guide;
+
+    public AdvisorRuleEngine(GuideRepository guide)
+    {
+        _guide = guide ?? throw new ArgumentNullException(nameof(guide));
+    }
+
+    public IReadOnlyList<ProgressiveTip> BuildDailyTips(DayContextSnapshot ctx)
+    {
+        var tips = new List<ProgressiveTip>();
+
+        // 1. 跨季动态事件（绿雨今日/明日、书商、猪车）
+        if (ctx.IsGreenRainToday)
+            AddDynamicEventTip(tips, "GreenRainToday", isSpecial: true);
+
+        if (ctx.IsGreenRainTomorrow)
+            AddDynamicEventTip(tips, "GreenRainTomorrow", isSpecial: true);
+
+        if (ctx.IsBooksellerToday)
+            AddDynamicEventTip(tips, "BooksellerToday", isSpecial: true);
+
+        if (ctx.IsTravelingCartToday)
+            AddDynamicEventTip(tips, "TravelingCartToday", isSpecial: false);
+
+        // 2. 四季固定里程碑、节日与换季提醒
+        var milestones = _guide.GetMilestonesForDay(ctx.Season, ctx.DayOfMonth, ctx.Year);
+        foreach (var m in milestones)
+        {
+            string level2 = m.Level2;
+            string level3 = m.Level3;
+
+            // 春 11~13 复活节草莓种子：结合玩家当前金币给出确定性预算参考
+            if (m.Id is "SP-11" or "SP-13" && ctx.Money >= 100)
+            {
+                int affordable = ctx.Money / 100;
+                level3 = $"{level3}（按你当前 {ctx.Money}g 预算，最多可买 {affordable} 颗）";
+            }
+
+            tips.Add(new ProgressiveTip
+            {
+                Id = m.Id,
+                Tag = IsFestivalOrCriticalMilestone(m.Id) ? "节点" : "季节",
+                Title = m.Title,
+                Level1 = m.Level1,
+                Level2 = level2,
+                Level3 = level3,
+                Priority = m.Priority,
+                IsSpecialAlert = m.Priority >= 85
+            });
+        }
+
+        // 3. 雨天高优先级献祭鱼提醒（仅当今天下雨且献祭仍缺本季雨天鱼时附加）
+        if (ctx.IsRaining && !ctx.IsGreenRainToday)
+        {
+            var rainFish = _guide.FindFishForSeasonAndWeather(ctx.Season, isRaining: true);
+            var neededToday = rainFish
+                .Where(f => ctx.MissingBundleItemIds.Count == 0 || ctx.MissingBundleItemIds.Contains(f.ItemId))
+                .ToList();
+
+            if (neededToday.Count > 0)
+            {
+                string fishNames = string.Join("、", neededToday.Select(f => f.NameZh));
+                string detailLines = string.Join("；", neededToday.Select(f => $"{f.NameZh}（{f.Level2}）"));
+                tips.Add(new ProgressiveTip
+                {
+                    Id = "RAIN-FISH",
+                    Tag = "雨天",
+                    Title = "雨天限定鱼窗口",
+                    Level1 = "今天下着雨，河边或海边藏着只在雨天现身的鱼类，出门不妨带根鱼竿。",
+                    Level2 = $"本季雨天重点鱼：{detailLines}",
+                    Level3 = ctx.MissingBundleItemIds.Count > 0
+                        ? $"你社区中心目前仍缺：{fishNames}，错过本季雨天可能要等下一年，今天优先级很高。"
+                        : $"重点关注 {fishNames}，雨天免浇水正好腾出体力去钓。",
+                    Priority = 86,
+                    IsSpecialAlert = ctx.MissingBundleItemIds.Count > 0
+                });
+            }
+        }
+
+        // 4. 每日活动倾向（种植 / 下矿 / 钓鱼）
+        tips.Add(BuildActivityRecommendation(ctx));
+
+        return tips.OrderByDescending(t => t.Priority).ToList();
+    }
+
+    public bool HasSpecialAlert(IReadOnlyList<ProgressiveTip> tips, IReadOnlyList<NpcProfile> trackedNpcs)
+    {
+        if (tips.Any(t => t.IsSpecialAlert))
+            return true;
+        return trackedNpcs.Any(n => n.IsBirthdayToday);
+    }
+
+    public ProgressiveTip BuildActivityRecommendation(DayContextSnapshot ctx)
+    {
+        string seasonLower = ctx.Season.Trim().ToLowerInvariant();
+        string luckLabel = FormatLuckLabel(ctx.DailyLuck);
+
+        if (ctx.IsGreenRainToday)
+        {
+            return new ProgressiveTip
+            {
+                Id = "ACT-GREENRAIN",
+                Tag = "今日倾向",
+                Title = "采集优先（苔藓与蕨菜）",
+                Level1 = "今天是稀有的绿雨日，建议把时间留给镰刀与斧头，到处收割一波。",
+                Level2 = $"今日运势：{luckLabel}；全图刷新大量苔藓、纤维与临时蕨菜树。",
+                Level3 = "今天不用浇水且一年只有一次，下矿和常规钓鱼都可以往后放一放。",
+                Priority = 80,
+                IsSpecialAlert = true
+            };
+        }
+
+        if (seasonLower == "winter")
+        {
+            string l1 = ctx.DailyLuck >= 0.02
+                ? "冬日农田休耕且今天手气不错，很适合下矿冲层或整理装备。"
+                : "冬日露天不用种田，适合悠闲钓鱼、升级工具或找镇上朋友串门。";
+            return new ProgressiveTip
+            {
+                Id = "ACT-WINTER",
+                Tag = "今日倾向",
+                Title = ctx.DailyLuck >= 0.02 ? "下矿与升级优先" : "钓鱼与社交优先",
+                Level1 = l1,
+                Level2 = $"冬季剩余 {ctx.DaysLeftInSeason} 天｜今日运势：{luckLabel}。",
+                Level3 = "冬季升级水壶和锄头不会耽误农作物；顺路可清空矿井 120 层并推进意向 NPC 好感。",
+                Priority = 70
+            };
+        }
+
+        if (ctx.IsRaining)
+        {
+            if (ctx.DailyLuck >= 0.02)
+            {
+                return new ProgressiveTip
+                {
+                    Id = "ACT-RAIN-MINE",
+                    Tag = "今日倾向",
+                    Title = "下矿 / 钓鱼（省下浇水体力）",
+                    Level1 = "雨天免去浇水，加上今天运势不错，下矿冲层或去水边碰运气都很顺。",
+                    Level2 = $"天气：雨天｜运势：{luckLabel}｜本季剩余 {ctx.DaysLeftInSeason} 天。",
+                    Level3 = "若本季献祭雨天鱼还没齐，可先花半天钓鱼，再拿剩余体力进矿洞刷矿石与梯子。",
+                    Priority = 72
+                };
+            }
+
+            return new ProgressiveTip
+            {
+                Id = "ACT-RAIN-FISH",
+                Tag = "今日倾向",
+                Title = "钓鱼 / 整理农场（雨天免浇水）",
+                Level1 = "今天下雨不用浇水，省下的体力拿去钓鱼、砍树或跑跑任务挺划算。",
+                Level2 = $"天气：雨天｜运势：{luckLabel}｜本季剩余 {ctx.DaysLeftInSeason} 天。",
+                Level3 = "运势不算特别旺，与其硬冲深矿层，不如把雨天限定鱼和日常材料补齐。",
+                Priority = 72
+            };
+        }
+
+        if (ctx.DailyLuck >= 0.07)
+        {
+            return new ProgressiveTip
+            {
+                Id = "ACT-LUCK-HIGH",
+                Tag = "今日倾向",
+                Title = "大吉日：适合下矿冲层",
+                Level1 = "今天运势很旺，照料完田地后非常适合进矿洞探险或开晶球。",
+                Level2 = $"天气：晴朗｜运势：{luckLabel}（+{ctx.DailyLuck:0.000}）｜本季剩余 {ctx.DaysLeftInSeason} 天。",
+                Level3 = "大吉日矿洞出梯子、矿脉与宝箱的概率明显提升，带上树莓/黑莓等口粮多冲几层电梯很赚。",
+                Priority = 72
+            };
+        }
+
+        if (ctx.DailyLuck <= -0.07)
+        {
+            return new ProgressiveTip
+            {
+                Id = "ACT-LUCK-LOW",
+                Tag = "今日倾向",
+                Title = "农务 / 钓鱼 / 社交（运势偏低）",
+                Level1 = "今天运势有点低迷，不如安心打理农田、钓鱼或找镇上朋友聊聊天。",
+                Level2 = $"天气：晴朗｜运势：{luckLabel}（{ctx.DailyLuck:0.000}）｜本季剩余 {ctx.DaysLeftInSeason} 天。",
+                Level3 = "运势低时下矿找梯子较费体力，改做确定性收益高的种田、伐木、钓鱼或送礼更省心。",
+                Priority = 70
+            };
+        }
+
+        return new ProgressiveTip
+        {
+            Id = "ACT-BALANCED",
+            Tag = "今日倾向",
+            Title = "稳步种田 / 顺路社交与钓鱼",
+            Level1 = "今天风和日丽、运势平稳，按自己节奏打理农田、跑任务或去水边转转就好。",
+            Level2 = $"天气：晴朗｜运势：{luckLabel}｜本季剩余 {ctx.DaysLeftInSeason} 天。",
+            Level3 = ctx.DaysLeftInSeason <= 4
+                ? $"距换季仅剩 {ctx.DaysLeftInSeason} 天，别再误种生长期超过剩余天数的常规作物。"
+                : "平运势日适合稳步推进农场整理、补木头石头、顺路给意向 NPC 送礼。",
+            Priority = 68
+        };
+    }
+
+    public static string FormatSeasonZh(string season) => season.Trim().ToLowerInvariant() switch
+    {
+        "spring" => "春季",
+        "summer" => "夏季",
+        "fall" => "秋季",
+        "winter" => "冬季",
+        _ => season
+    };
+
+    public static string FormatWeatherZh(DayContextSnapshot ctx)
+    {
+        if (ctx.IsGreenRainToday) return "绿雨（苔藓雨）";
+        if (ctx.IsLightning) return "雷雨";
+        if (ctx.IsRaining) return "雨天";
+        if (ctx.IsSnowing) return "下雪";
+        return "晴天";
+    }
+
+    public static string FormatLuckLabel(double dailyLuck)
+    {
+        if (dailyLuck >= 0.07) return "大吉";
+        if (dailyLuck >= 0.02) return "小吉";
+        if (dailyLuck > -0.02) return "中平";
+        if (dailyLuck > -0.07) return "略差";
+        return "大凶";
+    }
+
+    public static string FormatTime(int timeOfDay)
+    {
+        int hour = (timeOfDay / 100) % 24;
+        int minute = timeOfDay % 100;
+        return $"{hour:00}:{minute:00}";
+    }
+
+    private void AddDynamicEventTip(List<ProgressiveTip> tips, string triggerKey, bool isSpecial)
+    {
+        var ev = _guide.GetDynamicEvent(triggerKey);
+        if (ev is null)
+            return;
+
+        tips.Add(new ProgressiveTip
+        {
+            Id = ev.Id,
+            Tag = isSpecial ? "特别提醒" : "动态",
+            Title = ev.Title,
+            Level1 = ev.Level1,
+            Level2 = ev.Level2,
+            Level3 = ev.Level3,
+            Priority = ev.Priority,
+            IsSpecialAlert = isSpecial
+        });
+    }
+
+    private static bool IsFestivalOrCriticalMilestone(string id)
+    {
+        return id is "SP-11" or "SP-13" or "SP-24" or "SU-11" or "SU-20" or "FA-16" or "FA-27" or "WI-08" or "WI-12" or "WI-15" or "WI-25";
+    }
+}

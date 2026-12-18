@@ -1,0 +1,443 @@
+using PelicanPocket.Config;
+using PelicanPocket.Knowledge;
+using StardewValley;
+using StardewValley.Locations;
+using StardewValley.Quests;
+
+namespace PelicanPocket.Core;
+
+/// <summary>
+/// 读取 SMAPI/星露谷 1.6.15 实时游戏状态，组装每日简报、锁定任务与意向 NPC 档案。
+/// </summary>
+public sealed class GameStateReader
+{
+    private readonly GuideRepository _guide;
+
+    public GameStateReader(GuideRepository guide)
+    {
+        _guide = guide ?? throw new ArgumentNullException(nameof(guide));
+    }
+
+    public DayContextSnapshot CaptureDayContext()
+    {
+        string season = Game1.currentSeason ?? "spring";
+        int day = Game1.dayOfMonth;
+        bool isGreenRainToday = Game1.isGreenRain;
+        bool isGreenRainTomorrow = day < 28 && Utility.isGreenRainDay(day + 1, Game1.season);
+
+        bool isBooksellerToday = false;
+        try
+        {
+            var bookDays = Utility.getDaysOfBooksellerThisSeason();
+            isBooksellerToday = bookDays is not null && bookDays.Contains(day);
+        }
+        catch
+        {
+            // 兼容极端边界，避免影响核心功能
+        }
+
+        bool isFestivalToday = Utility.isFestivalDay(day, Game1.season);
+        string festivalName = "";
+        if (isFestivalToday)
+        {
+            try
+            {
+                var data = Game1.temporaryContent.Load<Dictionary<string, string>>($"Data\\Festivals\\{season}{day}");
+                if (data.TryGetValue("name", out string? name))
+                    festivalName = name;
+            }
+            catch
+            {
+                festivalName = "小镇节日";
+            }
+        }
+
+        int freeSlots = 0;
+        foreach (Item? item in Game1.player.Items)
+        {
+            if (item is null)
+                freeSlots++;
+        }
+
+        return new DayContextSnapshot
+        {
+            Year = Game1.year,
+            Season = season,
+            DayOfMonth = day,
+            TimeOfDay = Game1.timeOfDay,
+            IsRaining = Game1.isRaining,
+            IsLightning = Game1.isLightning,
+            IsSnowing = Game1.isSnowing,
+            IsGreenRainToday = isGreenRainToday,
+            IsGreenRainTomorrow = isGreenRainTomorrow,
+            DailyLuck = Game1.player.DailyLuck,
+            IsFestivalToday = isFestivalToday,
+            FestivalName = festivalName,
+            IsBooksellerToday = isBooksellerToday,
+            IsTravelingCartToday = day % 7 == 5 || day % 7 == 0,
+            Money = Game1.player.Money,
+            Stamina = (int)Math.Round(Game1.player.Stamina),
+            MaxStamina = Game1.player.MaxStamina,
+            FreeInventorySlots = freeSlots,
+            CurrentLocationName = LocationNameMapper.GetReadableName(
+                Game1.player.currentLocation?.Name,
+                Game1.player.currentLocation),
+            MissingBundleItemIds = ReadMissingCommunityCenterBundleItemIds()
+        };
+    }
+
+    public List<QuestAdvice> BuildQuestAdvices(
+        ModConfig config,
+        DayContextSnapshot dayCtx,
+        List<OwnedItemRecord> ownedItems)
+    {
+        var list = new List<QuestAdvice>();
+
+        foreach (Quest quest in Game1.player.questLog)
+        {
+            if (quest is null || quest.completed.Value)
+                continue;
+
+            string key = !string.IsNullOrWhiteSpace(quest.id.Value)
+                ? quest.id.Value
+                : quest.GetName();
+
+            var advice = new QuestAdvice
+            {
+                Key = key,
+                Title = string.IsNullOrWhiteSpace(quest.GetName()) ? "未命名任务" : quest.GetName(),
+                Description = quest.GetDescription() ?? "",
+                IsPinned = string.Equals(config.PinnedQuestKey, key, StringComparison.OrdinalIgnoreCase)
+            };
+
+            string? rawItemId = null;
+            string? targetNpcName = null;
+            int requiredCount = 1;
+
+            switch (quest)
+            {
+                case ItemDeliveryQuest delivery:
+                    rawItemId = delivery.ItemId.Value;
+                    targetNpcName = delivery.target.Value;
+                    requiredCount = Math.Max(1, delivery.number.Value);
+                    break;
+                case FishingQuest fishing:
+                    rawItemId = fishing.ItemId.Value;
+                    targetNpcName = fishing.target.Value;
+                    requiredCount = Math.Max(1, fishing.numberToFish.Value - fishing.numberFished.Value);
+                    break;
+                case ResourceCollectionQuest resource:
+                    rawItemId = resource.ItemId.Value;
+                    targetNpcName = resource.target.Value;
+                    requiredCount = Math.Max(1, resource.number.Value - resource.numberCollected.Value);
+                    break;
+            }
+
+            advice.RequiredCount = requiredCount;
+
+            if (!string.IsNullOrWhiteSpace(rawItemId))
+            {
+                string bareId = GuideRepository.StripItemQualifier(rawItemId);
+                advice.TargetItemId = bareId;
+                var itemData = ItemRegistry.GetData(rawItemId) ?? ItemRegistry.GetData($"(O){bareId}");
+                advice.TargetItemName = itemData?.DisplayName ?? bareId;
+                advice.NeededForBundle = dayCtx.MissingBundleItemIds.Contains(bareId);
+
+                PopulateInventoryHits(advice, bareId, ownedItems);
+                PopulateItemHints(advice, bareId);
+            }
+            else
+            {
+                advice.HintLevel1 = string.IsNullOrWhiteSpace(advice.Description)
+                    ? "查看游戏任务日志了解当前步骤。"
+                    : Truncate(advice.Description, 60);
+                advice.HintLevel2 = advice.Description;
+                advice.HintLevel3 = "若拿不准顺路安排，可切到「参谋」标签按需咨询 AI。";
+            }
+
+            if (!string.IsNullOrWhiteSpace(targetNpcName))
+            {
+                advice.TargetNpcInternalName = targetNpcName;
+                NPC? npc = Game1.getCharacterFromName(targetNpcName);
+                advice.TargetNpcDisplayName = npc?.displayName ?? targetNpcName;
+                if (npc is not null)
+                {
+                    var (areaL1, schedL2) = BuildNpcScheduleInfo(npc);
+                    advice.NpcAreaLevel1 = areaL1;
+                    advice.NpcScheduleLevel2 = schedL2;
+                }
+            }
+
+            list.Add(advice);
+        }
+
+        // 已锁定任务置顶
+        return list
+            .OrderByDescending(q => q.IsPinned)
+            .ThenByDescending(q => !string.IsNullOrWhiteSpace(q.TargetItemId))
+            .ToList();
+    }
+
+    public List<NpcProfile> BuildNpcProfiles(ModConfig config, List<OwnedItemRecord> ownedItems)
+    {
+        var profiles = new List<NpcProfile>();
+
+        // 预先按物品去重，避免同一个堆叠物品对每个 NPC 重复算多次
+        var groupedOwned = ownedItems
+            .GroupBy(r => (r.QualifiedItemId, r.IsInBackpack, r.ContainerLabel))
+            .Select(g => new OwnedItemRecord
+            {
+                Item = g.First().Item,
+                BareItemId = g.First().BareItemId,
+                QualifiedItemId = g.First().QualifiedItemId,
+                DisplayName = g.First().DisplayName,
+                Stack = g.Sum(x => x.Stack),
+                IsInBackpack = g.First().IsInBackpack,
+                ContainerLabel = g.First().ContainerLabel
+            })
+            .ToList();
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Utility.ForEachCharacter(npc =>
+        {
+            if (npc is null || !npc.IsVillager || !seen.Add(npc.Name))
+                return true;
+
+            if (!Game1.NPCGiftTastes.ContainsKey(npc.Name))
+                return true;
+
+            bool isTracked = config.IsNpcTracked(npc.Name);
+            int hearts = Game1.player.getFriendshipHeartLevelForNPC(npc.Name);
+            var (schedL1, schedL2) = BuildNpcScheduleInfo(npc);
+
+            var profile = new NpcProfile
+            {
+                InternalName = npc.Name,
+                DisplayName = string.IsNullOrWhiteSpace(npc.displayName) ? npc.Name : npc.displayName,
+                IsTracked = isTracked,
+                FriendshipHearts = hearts,
+                IsBirthdayToday = npc.isBirthday(),
+                CurrentLocationName = LocationNameMapper.GetReadableName(npc.currentLocation?.Name, npc.currentLocation),
+                ScheduleSummaryLevel1 = schedL1,
+                ScheduleDetailLevel2 = schedL2
+            };
+
+            // 仅对已关注或今日生日或前排高频 NPC 做完整礼物扫描（也很快，但在关注时优先呈现）
+            PopulateNpcGifts(profile, npc, groupedOwned);
+            profiles.Add(profile);
+            return true;
+        });
+
+        return profiles
+            .OrderByDescending(p => p.IsTracked)
+            .ThenByDescending(p => p.IsBirthdayToday)
+            .ThenByDescending(p => p.FriendshipHearts)
+            .ThenBy(p => p.DisplayName, StringComparer.CurrentCulture)
+            .ToList();
+    }
+
+    private void PopulateInventoryHits(QuestAdvice advice, string bareItemId, List<OwnedItemRecord> ownedItems)
+    {
+        var matches = ownedItems
+            .Where(r => string.Equals(r.BareItemId, bareItemId, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        advice.BackpackCount = matches.Where(m => m.IsInBackpack).Sum(m => m.Stack);
+        advice.ChestHits = matches
+            .Where(m => !m.IsInBackpack)
+            .GroupBy(m => m.ContainerLabel)
+            .Select(g => new StorageHit { LocationLabel = g.Key, Count = g.Sum(x => x.Stack) })
+            .ToList();
+    }
+
+    private void PopulateItemHints(QuestAdvice advice, string bareItemId)
+    {
+        var guideItem = _guide.FindItemGuide(bareItemId, advice.TargetItemName);
+        if (guideItem is not null)
+        {
+            advice.HintLevel1 = guideItem.Level1;
+            advice.HintLevel2 = guideItem.Level2;
+            advice.HintLevel3 = advice.NeededForBundle
+                ? $"【献祭冲突提醒】社区中心仍缺「{advice.TargetItemName}」，建议优先献祭再交任务！{guideItem.Level3}"
+                : guideItem.Level3;
+            return;
+        }
+
+        // 未收录在专项鱼类库时，自动根据游戏原生对象分类给出克制通用提示
+        var data = ItemRegistry.GetData($"(O){bareItemId}");
+        string rawType = data?.ObjectType ?? "";
+        advice.HintLevel1 = rawType switch
+        {
+            "Fish" => $"「{advice.TargetItemName}」是一种鱼类，留意对应季节与水域下竿。",
+            "Minerals" or "Arch" => $"「{advice.TargetItemName}」常见于矿井岩层、晶球或野外蚯蚓点。",
+            "Cooking" => $"「{advice.TargetItemName}」是料理，可在升级农舍厨房制作或留意餐吧。",
+            _ => $"目标物品为「{advice.TargetItemName}」，可留意商店、农场产出或野外采集。"
+        };
+        advice.HintLevel2 = !string.IsNullOrWhiteSpace(data?.Description)
+            ? $"{advice.TargetItemName}：{data.Description}"
+            : $"目标物品 ID：{bareItemId}（需求数量：{advice.RequiredCount}）。";
+        advice.HintLevel3 = advice.NeededForBundle
+            ? $"【献祭冲突提醒】社区中心目前仍缺「{advice.TargetItemName}」，建议先确认是否留一份给献祭。"
+            : "若身上和箱子都没有且拿不准最快获取方式，可去「参谋」标签一键问 AI。";
+    }
+
+    private static (string areaL1, string scheduleL2) BuildNpcScheduleInfo(NPC npc)
+    {
+        string currentLoc = LocationNameMapper.GetReadableName(npc.currentLocation?.Name, npc.currentLocation);
+        if (npc.Schedule is null || npc.Schedule.Count == 0)
+        {
+            return ($"当前在「{currentLoc}」一带", $"当前在 {currentLoc}（今日无固定外出日程）");
+        }
+
+        var ordered = npc.Schedule.OrderBy(kv => kv.Key).ToList();
+        var distinctAreas = ordered
+            .Select(kv => LocationNameMapper.GetReadableName(kv.Value.targetLocationName))
+            .Distinct()
+            .Take(3)
+            .ToList();
+
+        string areaL1 = $"目前在「{currentLoc}」，今日常去：{string.Join(" / ", distinctAreas)}";
+        string scheduleL2 = string.Join(" → ", ordered.Select(kv =>
+            $"{AdvisorRuleEngine.FormatTime(kv.Key)} {LocationNameMapper.GetReadableName(kv.Value.targetLocationName)}"));
+
+        return (areaL1, scheduleL2);
+    }
+
+    private static void PopulateNpcGifts(NpcProfile profile, NPC npc, List<OwnedItemRecord> groupedOwned)
+    {
+        var ownedBareIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var rec in groupedOwned)
+        {
+            ownedBareIds.Add(rec.BareItemId);
+            if (!rec.Item.canBeGivenAsGift())
+                continue;
+
+            int taste;
+            try
+            {
+                taste = npc.getGiftTasteForThisItem(rec.Item);
+            }
+            catch
+            {
+                continue;
+            }
+
+            if (taste != NPC.gift_taste_love && taste != NPC.gift_taste_like)
+                continue;
+
+            var match = new GiftMatchItem
+            {
+                ItemId = rec.BareItemId,
+                DisplayName = rec.DisplayName,
+                IsLoved = taste == NPC.gift_taste_love,
+                SourceLabel = rec.ContainerLabel,
+                Count = rec.Stack
+            };
+
+            if (rec.IsInBackpack)
+                profile.BackpackGifts.Add(match);
+            else
+                profile.StorageGifts.Add(match);
+        }
+
+        profile.BackpackGifts = profile.BackpackGifts
+            .OrderByDescending(g => g.IsLoved)
+            .ThenBy(g => g.DisplayName, StringComparer.CurrentCulture)
+            .Take(8)
+            .ToList();
+
+        profile.StorageGifts = profile.StorageGifts
+            .OrderByDescending(g => g.IsLoved)
+            .ThenBy(g => g.DisplayName, StringComparer.CurrentCulture)
+            .Take(10)
+            .ToList();
+
+        // 解析暂无但 TA 最爱 / 喜欢的物品（供按需展开）
+        if (Game1.NPCGiftTastes.TryGetValue(npc.Name, out string? tasteLine) && !string.IsNullOrWhiteSpace(tasteLine))
+        {
+            string[] fields = tasteLine.Split('/');
+            if (fields.Length > 1)
+                profile.UnownedLovedGifts = ParseGiftFieldNames(fields[1], ownedBareIds, limit: 8);
+            if (fields.Length > 3)
+                profile.UnownedLikedGifts = ParseGiftFieldNames(fields[3], ownedBareIds, limit: 6);
+        }
+    }
+
+    private static List<string> ParseGiftFieldNames(string rawTokens, HashSet<string> ownedBareIds, int limit)
+    {
+        var names = new List<string>();
+        foreach (string token in rawTokens.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            // 跳过负数分类 ID（如 -79 水果分类），仅展示具体物品名以免晦涩
+            if (token.StartsWith("-", StringComparison.Ordinal))
+                continue;
+
+            string bareId = GuideRepository.StripItemQualifier(token);
+            if (ownedBareIds.Contains(bareId))
+                continue;
+
+            var data = ItemRegistry.GetData(token) ?? ItemRegistry.GetData($"(O){bareId}");
+            if (data is not null && !string.IsNullOrWhiteSpace(data.DisplayName))
+            {
+                if (!names.Contains(data.DisplayName))
+                    names.Add(data.DisplayName);
+                if (names.Count >= limit)
+                    break;
+            }
+        }
+        return names;
+    }
+
+    private static HashSet<string> ReadMissingCommunityCenterBundleItemIds()
+    {
+        var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (Game1.getLocationFromName("CommunityCenter") is not CommunityCenter cc)
+                return missing;
+
+            var bundleData = Game1.netWorldState.Value.BundleData;
+            foreach (var kv in bundleData)
+            {
+                // Key 格式："AreaName/BundleIndex"
+                string[] keyParts = kv.Key.Split('/');
+                if (keyParts.Length < 2 || !int.TryParse(keyParts[1], out int bundleIndex))
+                    continue;
+
+                if (!cc.bundles.TryGetValue(bundleIndex, out bool[]? slots))
+                    continue;
+
+                // Value 格式："Name/Reward/ItemId Count Quality ItemId Count Quality .../Color/..."
+                string[] fields = kv.Value.Split('/');
+                if (fields.Length < 3)
+                    continue;
+
+                string[] tokens = fields[2].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                int slotIdx = 0;
+                for (int i = 0; i + 2 < tokens.Length; i += 3, slotIdx++)
+                {
+                    if (slotIdx < slots.Length && !slots[slotIdx])
+                    {
+                        string id = tokens[i];
+                        if (!id.StartsWith("-", StringComparison.Ordinal))
+                            missing.Add(GuideRepository.StripItemQualifier(id));
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // 献祭数据读取异常时不阻断主流程
+        }
+
+        return missing;
+    }
+
+    private static string Truncate(string text, int maxLen)
+    {
+        if (string.IsNullOrEmpty(text) || text.Length <= maxLen)
+            return text;
+        return text.Substring(0, maxLen) + "…";
+    }
+}

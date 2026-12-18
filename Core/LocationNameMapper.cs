@@ -1,0 +1,80 @@
+using StardewValley;
+
+namespace PelicanPocket.Core;
+
+public static class LocationNameMapper
+{
+    private static readonly Dictionary<string, string> KnownNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Farm"] = "农场",
+        ["FarmHouse"] = "农舍",
+        ["FarmCave"] = "农场山洞",
+        ["Greenhouse"] = "温室",
+        ["Town"] = "鹈鹕镇广场",
+        ["SeedShop"] = "皮埃尔杂货店",
+        ["Saloon"] = "星之果实餐吧",
+        ["Blacksmith"] = "铁匠铺",
+        ["Hospital"] = "哈维诊所",
+        ["HarveyRoom"] = "诊所楼上",
+        ["ScienceHouse"] = "木匠罗宾家",
+        ["SebastianRoom"] = "塞巴斯蒂安地下室",
+        ["Mountain"] = "山区/矿井外",
+        ["Mine"] = "矿井入口",
+        ["AdventurerGuild"] = "探险家公会",
+        ["Forest"] = "煤矿森林",
+        ["AnimalShop"] = "玛妮牧场",
+        ["LeahHouse"] = "莉亚小屋",
+        ["WizardHouse"] = "法师塔",
+        ["Woods"] = "秘密森林",
+        ["Beach"] = "海滩",
+        ["FishShop"] = "威利鱼店",
+        ["ElliottHouse"] = "艾利欧特小屋",
+        ["HaleyHouse"] = "海莉与艾米丽家",
+        ["SamHouse"] = "山姆家",
+        ["JoshHouse"] = "亚历克斯家",
+        ["ManorHouse"] = "镇长庄园",
+        ["Trailer"] = "潘姆与潘妮家",
+        ["Trailer_Big"] = "潘姆新家",
+        ["ArchaeologyHouse"] = "博物馆",
+        ["JojaMart"] = "Joja 超市",
+        ["CommunityCenter"] = "社区中心",
+        ["BusStop"] = "巴士站",
+        ["Backwoods"] = "后山小路",
+        ["Railroad"] = "铁路/温泉外",
+        ["BathHouse_Entry"] = "温泉",
+        ["BathHouse_Pool"] = "温泉浴池",
+        ["Desert"] = "卡利科沙漠",
+        ["SandyHouse"] = "绿洲商店",
+        ["SkullCave"] = "头骨山洞",
+        ["Sewer"] = "下水道",
+        ["Tent"] = "莱纳斯帐篷",
+        ["Sunroom"] = "卡洛琳温室"
+    };
+
+    public static string GetReadableName(string? internalName, GameLocation? location = null)
+    {
+        if (!string.IsNullOrWhiteSpace(internalName))
+        {
+            if (KnownNames.TryGetValue(internalName, out string? zh))
+                return zh;
+
+            if (internalName.StartsWith("UndergroundMine", StringComparison.OrdinalIgnoreCase))
+                return "矿井内";
+
+            if (internalName.StartsWith("Shed", StringComparison.OrdinalIgnoreCase) ||
+                internalName.StartsWith("Big Shed", StringComparison.OrdinalIgnoreCase))
+                return "农舍小屋";
+
+            if (internalName.StartsWith("Coop", StringComparison.OrdinalIgnoreCase))
+                return "鸡舍";
+
+            if (internalName.StartsWith("Barn", StringComparison.OrdinalIgnoreCase))
+                return "畜棚";
+        }
+
+        if (location is not null && !string.IsNullOrWhiteSpace(location.DisplayName))
+            return location.DisplayName;
+
+        return string.IsNullOrWhiteSpace(internalName) ? "未知地点" : internalName;
+    }
+}
