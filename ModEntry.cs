@@ -228,12 +228,13 @@ public sealed class ModEntry : Mod
 
     private void OpenMorningBriefing()
     {
-        var (ctx, tips, _, npcs) = CaptureFullSnapshot();
+        var (ctx, tips, quests, npcs) = CaptureFullSnapshot();
         Game1.activeClickableMenu = new MorningBriefingMenu(
             _theme,
             () => ReloadAssets(logResult: false),
             ctx,
             tips,
+            quests,
             npcs,
             OpenFullPhone);
     }

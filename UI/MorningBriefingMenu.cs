@@ -16,18 +16,23 @@ public sealed class MorningBriefingMenu : IClickableMenu
     private readonly Action _reloadTheme;
     private readonly DayContextSnapshot _dayCtx;
     private readonly IReadOnlyList<ProgressiveTip> _tips;
+    private readonly IReadOnlyList<QuestAdvice> _quests;
     private readonly IReadOnlyList<NpcProfile> _npcs;
     private readonly Action _openFullPhone;
+    private readonly InputNavigationGuard _inputGuard = new();
 
     private Rectangle _openButton;
     private Rectangle _closeButton;
     private int _focusedButton;
+    private int _lastMouseX = -1;
+    private int _lastMouseY = -1;
 
     public MorningBriefingMenu(
         PhoneTheme theme,
         Action reloadTheme,
         DayContextSnapshot dayCtx,
         IReadOnlyList<ProgressiveTip> tips,
+        IReadOnlyList<QuestAdvice> quests,
         IReadOnlyList<NpcProfile> npcs,
         Action openFullPhone)
     {
@@ -35,6 +40,7 @@ public sealed class MorningBriefingMenu : IClickableMenu
         _reloadTheme = reloadTheme;
         _dayCtx = dayCtx;
         _tips = tips;
+        _quests = quests;
         _npcs = npcs;
         _openFullPhone = openFullPhone;
         RecalculateLayout();
@@ -96,11 +102,18 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
     public override void performHoverAction(int x, int y)
     {
+        if (x == _lastMouseX && y == _lastMouseY)
+            return;
+        _lastMouseX = x;
+        _lastMouseY = y;
+
         if (_openButton.Contains(x, y))
             _focusedButton = 0;
         else if (_closeButton.Contains(x, y))
             _focusedButton = 1;
     }
+
+    public override void applyMovementKey(int direction) { }
 
     public override void receiveGamePadButton(Buttons b)
     {
@@ -108,15 +121,23 @@ public sealed class MorningBriefingMenu : IClickableMenu
         {
             case Buttons.DPadLeft:
             case Buttons.LeftThumbstickLeft:
-                _focusedButton = 0;
-                Game1.playSound("shiny4");
+                if (_inputGuard.TryAcquireNavigation(Game1.ticks, Environment.TickCount64))
+                {
+                    _focusedButton = 0;
+                    Game1.playSound("shiny4");
+                }
                 break;
             case Buttons.DPadRight:
             case Buttons.LeftThumbstickRight:
-                _focusedButton = 1;
-                Game1.playSound("shiny4");
+                if (_inputGuard.TryAcquireNavigation(Game1.ticks, Environment.TickCount64))
+                {
+                    _focusedButton = 1;
+                    Game1.playSound("shiny4");
+                }
                 break;
             case Buttons.A:
+                if (!_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64))
+                    break;
                 if (_focusedButton == 0)
                 {
                     Game1.playSound("smallSelect");
@@ -155,6 +176,8 @@ public sealed class MorningBriefingMenu : IClickableMenu
         }
         else if (key is Keys.Enter or Keys.Space)
         {
+            if (!_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64))
+                return;
             Game1.playSound("smallSelect");
             this.exitThisMenuNoSound();
             _openFullPhone();
@@ -195,6 +218,23 @@ public sealed class MorningBriefingMenu : IClickableMenu
             var laid = CardLayoutEngine.LayoutCard(spec, 0, cursorOffset, innerW, m, Measure);
             cards.Add((laid, tip.IsSpecialAlert));
             cursorOffset += laid.CardBounds.Height + m.CardGap;
+        }
+
+        var pinnedQuest = _quests.FirstOrDefault(q => q.IsPinned);
+        List<string>? questLines = null;
+        int questOffsetY = cursorOffset;
+        if (pinnedQuest is not null)
+        {
+            string stockPart = !string.IsNullOrWhiteSpace(pinnedQuest.TargetItemName)
+                ? $"{pinnedQuest.TargetItemName} 背包{pinnedQuest.BackpackCount}/仓库{pinnedQuest.TotalOwned - pinnedQuest.BackpackCount}"
+                : pinnedQuest.HintLevel1;
+            string npcPart = !string.IsNullOrWhiteSpace(pinnedQuest.TargetNpcDisplayName)
+                ? $" | 交{pinnedQuest.TargetNpcDisplayName}"
+                : "";
+            string qLine = $"追踪 · {pinnedQuest.Title}：{stockPart}{npcPart}";
+            questLines = CardLayoutEngine.WrapText(qLine, m.CaptionScale, innerW, Measure);
+            int qLineH = CardLayoutEngine.ComputeLineHeight(m.CaptionScale, 4, Measure);
+            cursorOffset += questLines.Count * qLineH + 6;
         }
 
         var focusNpc = _npcs.FirstOrDefault(n => n.IsBirthdayToday)
@@ -260,7 +300,21 @@ public sealed class MorningBriefingMenu : IClickableMenu
                 DrawOffsetBlock(b, font, body, contentX, outer.Y, _theme.TextPrimary);
         }
 
-        // 4. 意向人物摘要
+        // 4. 追踪中任务摘要
+        if (questLines is not null && outer.Y + questOffsetY + 18 < _openButton.Y)
+        {
+            int qY = outer.Y + questOffsetY;
+            int qLineH = CardLayoutEngine.ComputeLineHeight(m.CaptionScale, 4, Measure);
+            foreach (string line in questLines)
+            {
+                if (qY + qLineH > _openButton.Y - 4)
+                    break;
+                TextWrapHelper.DrawScaledText(b, font, line, new Vector2(contentX, qY), _theme.AccentGold, m.CaptionScale);
+                qY += qLineH;
+            }
+        }
+
+        // 5. 意向人物摘要
         if (npcLines is not null && outer.Y + npcOffsetY + 20 < _openButton.Y)
         {
             int npcY = outer.Y + npcOffsetY;

@@ -37,6 +37,7 @@
 | 中文 UI 零越界、零重叠、字号清晰且紧凑 | `CardLayoutEngine` + `LayoutAndConfigTests` |
 | 严禁星露谷中文字体缺字元（`♥`/`★`/`｜`/`▶`/`⏳`/`→`） | `UiAndCoreSource_DoesNotContainMissingStardewFontGlyphs` |
 | 手柄快捷键必须用 `ControllerY`/`RightStick`，禁写键盘 `Y` | `DefaultToggleKeybinds_UsesControllerYNotKeyboardY` |
+| 手柄导航同帧去重防跳格 + 静止鼠标不抢手柄焦点 | `InputNavigationGuard` + `InputNavigationGuard_PreventsSameTickDoubleStepAndAllowsNextStepAfterCooldown` |
 | 审美红线（原版木框、紧凑尺寸、去冗杂提示） | `DESIGN.md` + 可热重载 `assets/theme.json` |
 
 ## 环境信息

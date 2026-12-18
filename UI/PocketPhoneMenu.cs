@@ -53,9 +53,12 @@ public sealed class PocketPhoneMenu : IClickableMenu
     private int _maxScroll;
     private int _lastContentHeight;
     private int _selectedIndex;
+    private int _lastMouseX = -1;
+    private int _lastMouseY = -1;
     private bool _closeHovered;
     private string _toastNotice = "";
     private int _toastTicks;
+    private readonly InputNavigationGuard _inputGuard = new();
 
     private readonly List<InteractiveCard> _cards = new();
     private readonly Rectangle[] _tabRects = new Rectangle[4];
@@ -230,6 +233,13 @@ public sealed class PocketPhoneMenu : IClickableMenu
     public override void performHoverAction(int x, int y)
     {
         _closeHovered = _closeBtnRect.Contains(x, y);
+
+        // 只有鼠标真正移动时才更新悬停焦点，防止静止鼠标每帧抢回手柄焦点
+        if (x == _lastMouseX && y == _lastMouseY)
+            return;
+        _lastMouseX = x;
+        _lastMouseY = y;
+
         if (!_viewportRect.Contains(x, y))
             return;
 
@@ -241,6 +251,11 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 break;
             }
         }
+    }
+
+    public override void applyMovementKey(int direction)
+    {
+        // 交由 receiveGamePadButton / receiveKeyPress 经 InputNavigationGuard 统一处理，防止重复触发
     }
 
     public override void receiveScrollWheelAction(int direction)
@@ -261,18 +276,22 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 break;
             case Buttons.DPadUp:
             case Buttons.LeftThumbstickUp:
-                MoveSelection(-1);
+                if (_inputGuard.TryAcquireNavigation(Game1.ticks, Environment.TickCount64))
+                    MoveSelection(-1);
                 break;
             case Buttons.DPadDown:
             case Buttons.LeftThumbstickDown:
-                MoveSelection(1);
+                if (_inputGuard.TryAcquireNavigation(Game1.ticks, Environment.TickCount64))
+                    MoveSelection(1);
                 break;
             case Buttons.A:
-                if (_selectedIndex >= 0 && _selectedIndex < _cards.Count)
+                if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
+                    _selectedIndex >= 0 && _selectedIndex < _cards.Count)
                     _cards[_selectedIndex].PrimaryAction?.Invoke();
                 break;
             case Buttons.X:
-                if (_selectedIndex >= 0 && _selectedIndex < _cards.Count)
+                if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
+                    _selectedIndex >= 0 && _selectedIndex < _cards.Count)
                     _cards[_selectedIndex].SecondaryAction?.Invoke();
                 break;
             case Buttons.B:
@@ -309,15 +328,18 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 break;
             case Keys.Up:
             case Keys.W:
-                MoveSelection(-1);
+                if (_inputGuard.TryAcquireNavigation(Game1.ticks, Environment.TickCount64))
+                    MoveSelection(-1);
                 break;
             case Keys.Down:
             case Keys.S:
-                MoveSelection(1);
+                if (_inputGuard.TryAcquireNavigation(Game1.ticks, Environment.TickCount64))
+                    MoveSelection(1);
                 break;
             case Keys.Enter:
             case Keys.Space:
-                if (_selectedIndex >= 0 && _selectedIndex < _cards.Count)
+                if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
+                    _selectedIndex >= 0 && _selectedIndex < _cards.Count)
                     _cards[_selectedIndex].PrimaryAction?.Invoke();
                 break;
         }

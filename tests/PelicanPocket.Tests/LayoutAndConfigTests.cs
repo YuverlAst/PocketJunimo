@@ -135,4 +135,24 @@ public sealed class LayoutAndConfigTests
 
         Assert.True(violations.Count == 0, string.Join("; ", violations));
     }
+
+    [Fact]
+    public void InputNavigationGuard_PreventsSameTickDoubleStepAndAllowsNextStepAfterCooldown()
+    {
+        var guard = new InputNavigationGuard(navCooldownMs: 135, actionCooldownMs: 160);
+        int selected = 0;
+
+        // 模拟同一帧内 receiveGamePadButton(DPadDown) 和 receiveKeyPress(Keys.Down) 连续触发
+        if (guard.TryAcquireNavigation(currentTick: 100, nowMs: 1000)) selected++;
+        if (guard.TryAcquireNavigation(currentTick: 100, nowMs: 1000)) selected++;
+        Assert.Equal(1, selected);
+
+        // 模拟 50ms 后摇杆抖动连发（应被防抖拦截）
+        if (guard.TryAcquireNavigation(currentTick: 103, nowMs: 1050)) selected++;
+        Assert.Equal(1, selected);
+
+        // 150ms 后正常按第二次下键，精准选中索引 2
+        if (guard.TryAcquireNavigation(currentTick: 110, nowMs: 1150)) selected++;
+        Assert.Equal(2, selected);
+    }
 }
