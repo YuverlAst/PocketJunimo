@@ -5,6 +5,7 @@ using PelicanPocket.Knowledge;
 using PelicanPocket.UI;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
+using StardewModdingAPI.Utilities;
 using StardewValley;
 
 namespace PelicanPocket;
@@ -15,6 +16,7 @@ namespace PelicanPocket;
 public sealed class ModEntry : Mod
 {
     private ModConfig _config = new();
+    private readonly PhoneTheme _theme = new();
     private GuideRepository? _guide;
     private AdvisorRuleEngine? _ruleEngine;
     private GameStateReader? _stateReader;
@@ -28,13 +30,72 @@ public sealed class ModEntry : Mod
     public override void Entry(IModHelper helper)
     {
         _config = helper.ReadConfig<ModConfig>();
-        _aiClient = new MultiModelAiClient();
+        MigrateLegacyBrokenGamepadBind();
 
-        string guidePath = Path.Combine(helper.DirectoryPath, "assets", "guide-1.6.zh.json");
+        _aiClient = new MultiModelAiClient();
+        ReloadAssets(logResult: true);
+
+        helper.Events.GameLoop.GameLaunched += OnGameLaunched;
+        helper.Events.GameLoop.DayStarted += OnDayStarted;
+        helper.Events.GameLoop.ReturnedToTitle += OnReturnedToTitle;
+        helper.Events.GameLoop.UpdateTicked += OnUpdateTicked;
+        helper.Events.Input.ButtonsChanged += OnButtonsChanged;
+        helper.Events.Input.ButtonPressed += OnButtonPressed;
+        helper.Events.Display.RenderedHud += OnRenderedHud;
+
+        // 调试与免重启热重载控制台命令
+        helper.ConsoleCommands.Add("pp_reload", "免重启热重载 PelicanPocket 的主题(theme.json)与攻略库(guide-1.6.zh.json)。", OnCmdReload);
+        helper.ConsoleCommands.Add("pp_open", "立即打开鹈鹕镇掌中宝主界面。", (_, _) =>
+        {
+            if (Context.IsWorldReady) OpenFullPhone();
+        });
+        helper.ConsoleCommands.Add("pp_morning", "立即重演今日晨间推送卡片（方便免睡觉调试 UI）。", (_, _) =>
+        {
+            if (Context.IsWorldReady) OpenMorningBriefing();
+        });
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _aiClient?.Dispose();
+        base.Dispose(disposing);
+    }
+
+    /// <summary>
+    /// 自动修复早期版本把手柄 Y 误写成键盘 Y ("LeftShoulder + Y") 的已生成 config.json。
+    /// </summary>
+    private void MigrateLegacyBrokenGamepadBind()
+    {
+        string raw = _config.TogglePhoneKeys.ToString();
+        if (raw.Contains("LeftShoulder + Y", StringComparison.OrdinalIgnoreCase) &&
+            !raw.Contains("ControllerY", StringComparison.OrdinalIgnoreCase))
+        {
+            _config.TogglePhoneKeys = KeybindList.Parse(ModConfig.DefaultToggleKeybinds);
+            this.Helper.WriteConfig(_config);
+            this.Monitor.Log("已自动修复旧版手柄快捷键（Y -> ControllerY，并新增 RightStick）。", LogLevel.Info);
+        }
+    }
+
+    private void ReloadAssets(bool logResult = false)
+    {
+        string themePath = Path.Combine(this.Helper.DirectoryPath, "assets", "theme.json");
+        if (_theme.TryLoadFromFile(themePath, out string? themeErr))
+        {
+            if (logResult)
+                this.Monitor.Log("已加载主题配置 assets/theme.json。", LogLevel.Info);
+        }
+        else if (!string.IsNullOrEmpty(themeErr))
+        {
+            this.Monitor.Log($"加载主题失败，将使用内置默认值：{themeErr}", LogLevel.Warn);
+        }
+
+        string guidePath = Path.Combine(this.Helper.DirectoryPath, "assets", "guide-1.6.zh.json");
         try
         {
             _guide = GuideRepository.LoadFromFile(guidePath);
-            this.Monitor.Log($"已加载 1.6 攻略库（版本 {_guide.Version}，收录物品 {_guide.AllItems.Count} 项）。", LogLevel.Info);
+            if (logResult)
+                this.Monitor.Log($"已加载 1.6 攻略库（版本 {_guide.Version}，收录物品 {_guide.AllItems.Count} 项）。", LogLevel.Info);
         }
         catch (Exception ex)
         {
@@ -44,21 +105,15 @@ public sealed class ModEntry : Mod
 
         _ruleEngine = new AdvisorRuleEngine(_guide);
         _stateReader = new GameStateReader(_guide);
-
-        helper.Events.GameLoop.GameLaunched += OnGameLaunched;
-        helper.Events.GameLoop.DayStarted += OnDayStarted;
-        helper.Events.GameLoop.ReturnedToTitle += OnReturnedToTitle;
-        helper.Events.GameLoop.UpdateTicked += OnUpdateTicked;
-        helper.Events.Input.ButtonsChanged += OnButtonsChanged;
-        helper.Events.Input.ButtonPressed += OnButtonPressed;
-        helper.Events.Display.RenderedHud += OnRenderedHud;
     }
 
-    protected override void Dispose(bool disposing)
+    private void OnCmdReload(string command, string[] args)
     {
-        if (disposing)
-            _aiClient?.Dispose();
-        base.Dispose(disposing);
+        ReloadAssets(logResult: true);
+        if (Game1.activeClickableMenu is PocketPhoneMenu)
+            OpenFullPhone();
+        else if (Game1.activeClickableMenu is MorningBriefingMenu)
+            OpenMorningBriefing();
     }
 
     private void OnGameLaunched(object? sender, GameLaunchedEventArgs e)
@@ -76,7 +131,7 @@ public sealed class ModEntry : Mod
         if (!Context.IsWorldReady || _ruleEngine is null || _stateReader is null)
             return;
 
-        var (ctx, tips, _, npcs) = CaptureFullSnapshot();
+        var (_, tips, _, npcs) = CaptureFullSnapshot();
         var tracked = npcs.Where(n => n.IsTracked || n.IsBirthdayToday).ToList();
         _hasSpecialAlertToday = _ruleEngine.HasSpecialAlert(tips, tracked);
 
@@ -86,7 +141,6 @@ public sealed class ModEntry : Mod
 
         if (shouldPopup)
         {
-            // 略延迟半秒等待起床过场/对话完全结束后再淡入，避免和起床事件打架
             _pendingMorningPopup = true;
             _morningDelayTicks = 25;
         }
@@ -110,7 +164,6 @@ public sealed class ModEntry : Mod
             return;
         }
 
-        // 若有起床剧情/信件/菜单正在进行，安静等到玩家回到自由操控再弹出
         if (!Context.IsPlayerFree || Game1.activeClickableMenu is not null || Game1.eventUp)
             return;
 
@@ -125,6 +178,9 @@ public sealed class ModEntry : Mod
 
         if (!_config.TogglePhoneKeys.JustPressed())
             return;
+
+        // 主动抑制触发键（尤其是 LB + ControllerY 中的 ControllerY），防止顺带弹出原版背包菜单
+        this.Helper.Input.SuppressActiveKeybinds(_config.TogglePhoneKeys);
 
         if (Game1.activeClickableMenu is PocketPhoneMenu or MorningBriefingMenu)
         {
@@ -167,13 +223,19 @@ public sealed class ModEntry : Mod
         if (!Context.IsPlayerFree || Game1.activeClickableMenu is not null || Game1.eventUp || Game1.IsFading())
             return;
 
-        _cornerBadge.Draw(e.SpriteBatch, _hasSpecialAlertToday);
+        _cornerBadge.Draw(e.SpriteBatch, _hasSpecialAlertToday, _theme);
     }
 
     private void OpenMorningBriefing()
     {
         var (ctx, tips, _, npcs) = CaptureFullSnapshot();
-        Game1.activeClickableMenu = new MorningBriefingMenu(ctx, tips, npcs, OpenFullPhone);
+        Game1.activeClickableMenu = new MorningBriefingMenu(
+            _theme,
+            () => ReloadAssets(logResult: false),
+            ctx,
+            tips,
+            npcs,
+            OpenFullPhone);
     }
 
     private void OpenFullPhone()
@@ -184,6 +246,8 @@ public sealed class ModEntry : Mod
         Game1.playSound("smallSelect");
         Game1.activeClickableMenu = new PocketPhoneMenu(
             _config,
+            _theme,
+            () => ReloadAssets(logResult: false),
             SaveConfig,
             CaptureFullSnapshot,
             _aiClient);

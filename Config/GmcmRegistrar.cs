@@ -42,7 +42,7 @@ public static class GmcmRegistrar
             getValue: () => getConfig().TogglePhoneKeys,
             setValue: val => getConfig().TogglePhoneKeys = val,
             name: () => "掏出 / 收起快捷键",
-            tooltip: () => "默认支持键盘 F2 与手柄 LB + Y，可自由增删键位。"
+            tooltip: () => "默认支持键盘 F2、手柄按压右摇杆(RightStick) 及 LB + 手柄Y(ControllerY)，可自由修改。"
         );
 
         gmcm.AddBoolOption(

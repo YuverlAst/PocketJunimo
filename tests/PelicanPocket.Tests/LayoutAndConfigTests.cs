@@ -1,0 +1,110 @@
+using System.Text.Json;
+using PelicanPocket.Config;
+using PelicanPocket.UI;
+using Xunit;
+
+namespace PelicanPocket.Tests;
+
+/// <summary>
+/// 防止回归的硬拦截测试：
+/// 1) 杜绝中文大字号下任何文字越出卡片边框或互相重叠；
+/// 2) 杜绝 SMAPI 手柄快捷键再误写成键盘 Y。
+/// </summary>
+public sealed class LayoutAndConfigTests
+{
+    private static string ThemeJsonPath =>
+        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "assets", "theme.json"));
+
+    /// <summary>模拟星露谷中文版 smallFont 的真实大字形尺寸（约 34px 高，全角汉字约 30px 宽）。</summary>
+    private static TextBoxMetrics SimulateStardewChineseFont(string text, float scale)
+    {
+        float width = 0f;
+        foreach (char ch in text)
+        {
+            width += ch > 127 ? 30f * scale : 16f * scale;
+        }
+        return new TextBoxMetrics(width, 34f * scale);
+    }
+
+    [Fact]
+    public void ThemeJson_LoadsCleanlyWithSmallerFontAndComfortableSpacing()
+    {
+        Assert.True(File.Exists(ThemeJsonPath), $"缺少主题文件: {ThemeJsonPath}");
+        string json = File.ReadAllText(ThemeJsonPath);
+        var metrics = JsonSerializer.Deserialize<ThemeMetrics>(json);
+
+        Assert.NotNull(metrics);
+        Assert.InRange(metrics!.BodyScale, 0.60f, 0.82f);
+        Assert.InRange(metrics.CaptionScale, 0.55f, 0.75f);
+        Assert.True(metrics.LineSpacing >= 5, "行间距应 >= 5px 以保证呼吸感");
+        Assert.True(metrics.CardPaddingY >= 10, "卡片上下内边距应 >= 10px");
+    }
+
+    [Fact]
+    public void CardLayoutEngine_NeverOverflowsOrOverlapsUnderChineseFontMetrics()
+    {
+        var metrics = JsonSerializer.Deserialize<ThemeMetrics>(File.ReadAllText(ThemeJsonPath))!;
+        int cardW = 460;
+
+        var spec = new CardSpec
+        {
+            HeaderTag = "今日倾向",
+            Title = "这是一个刻意拉长的中文任务标题测试右侧按钮绝不撞车",
+            ActionButtonLabel = "已锁定",
+            BodyBlocks = new List<TextBlockSpec>
+            {
+                new() { Text = "今天运势很旺，照料完田地后非常适合进矿洞探险或开晶球。", Scale = metrics.BodyScale, ColorRole = "primary" },
+                new() { Text = "详情 · 旅行货车（每周五、周日 6:00-20:00 煤矿森林）随机刷新稀有作物、鱼类与献祭物品。", Scale = metrics.BodyScale, ColorRole = "blue" },
+                new() { Text = "策略 · 第一年献祭必逛，重点盯红叶卷心菜（或种子）、河豚、松露等容易卡进度的物品。", Scale = metrics.BodyScale, ColorRole = "green" }
+            },
+            FooterCaption = "点按收起至轻提示 (3/3)"
+        };
+
+        var layout = CardLayoutEngine.LayoutCard(spec, 20, 40, cardW, metrics, SimulateStardewChineseFont);
+
+        // 1. 标题绝不撞右侧动作按钮
+        Assert.NotNull(layout.ActionButtonBounds);
+        Assert.True(
+            layout.TitleBlock.Bounds.Right + 6 <= layout.ActionButtonBounds!.Value.X,
+            $"标题右边界 {layout.TitleBlock.Bounds.Right} 撞上按钮左边界 {layout.ActionButtonBounds.Value.X}");
+
+        // 2. 第一段正文严格位于标题和按钮下方，不压字
+        int headerBottom = Math.Max(layout.TitleBlock.Bounds.Bottom, layout.ActionButtonBounds.Value.Bottom);
+        Assert.True(layout.BodyBlocks.Count == 3);
+        Assert.True(
+            layout.BodyBlocks[0].Bounds.Y >= headerBottom + metrics.BlockGap,
+            "首段正文与标题或按钮重叠");
+
+        // 3. 所有正文块内部无横向溢出，相邻块严格不重叠
+        int maxInnerRight = layout.CardBounds.Right - metrics.CardPaddingX;
+        for (int i = 0; i < layout.BodyBlocks.Count; i++)
+        {
+            var blk = layout.BodyBlocks[i];
+            Assert.True(blk.Bounds.Right <= maxInnerRight + 2, $"正文块 {i} 超出卡片右边界");
+            if (i > 0)
+            {
+                Assert.True(
+                    blk.Bounds.Y >= layout.BodyBlocks[i - 1].Bounds.Bottom + metrics.BlockGap,
+                    $"正文块 {i} 与前一块重叠");
+            }
+        }
+
+        // 4. 底部提示行绝不戳出卡片底边框
+        Assert.NotNull(layout.FooterBlock);
+        Assert.True(
+            layout.FooterBlock!.Bounds.Y >= layout.BodyBlocks[^1].Bounds.Bottom + metrics.BlockGap,
+            "底部提示与最后一段正文重叠");
+        Assert.True(
+            layout.FooterBlock.Bounds.Bottom <= layout.CardBounds.Bottom - metrics.CardPaddingY,
+            $"底部提示 Bottom({layout.FooterBlock.Bounds.Bottom}) 越出卡片底内边距({layout.CardBounds.Bottom - metrics.CardPaddingY})");
+    }
+
+    [Fact]
+    public void DefaultToggleKeybinds_UsesControllerYNotKeyboardY()
+    {
+        string binds = ModConfig.DefaultToggleKeybinds;
+        Assert.Contains("ControllerY", binds);
+        Assert.Contains("RightStick", binds);
+        Assert.DoesNotContain("LeftShoulder + Y", binds);
+    }
+}

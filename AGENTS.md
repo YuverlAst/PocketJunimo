@@ -21,14 +21,22 @@
 - `docs/`：需求与架构决策文档、攻略核验草稿
 
 ## 常用命令（Windows PowerShell）
-- 运行单元测试（纯 C# 规则引擎、1.6 攻略库与多模型协议）：
+- 运行单元测试（攻略库、规则引擎、多模型协议、中文排版越界拦截、手柄键防呆）：
   `dotnet test tests\PelicanPocket.Tests\PelicanPocket.Tests.csproj`
 - 本地仅编译验证（默认不污染游戏 `Mods/` 目录）：
   `dotnet build`
 - 编译并自动部署到本机星露谷 `Mods/PelicanPocket`（进游戏测试时用）：
   `dotnet build -p:EnableModDeploy=true`
+- 游戏内免重启热重载主题与攻略库：打开掌中宝按 `F5`，或在 SMAPI 控制台输入 `pp_reload`（调试晨间卡片输入 `pp_morning`）
 - 打包发布 `.zip`：
   `dotnet build -c Release`
+
+## 质量护栏（已自动化拦截）
+| 规则 | 由什么拦住 |
+|---|---|
+| 中文 UI 零越界、零重叠、字号偏小且留白充足 | `CardLayoutEngine` + `LayoutAndConfigTests` |
+| 手柄快捷键必须用 `ControllerY`/`RightStick`，禁写键盘 `Y` | `DefaultToggleKeybinds_UsesControllerYNotKeyboardY` |
+| 审美红线（原版木框、少嵌套边框、无大块绿药丸） | `DESIGN.md` + 可热重载 `assets/theme.json` |
 
 ## 环境信息
 - 目标游戏：Steam 版 Stardew Valley `1.6.15`（默认路径 `D:\Steam\steamapps\common\Stardew Valley`，可通过 `GamePath` 属性覆盖）

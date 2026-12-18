@@ -1,104 +1,106 @@
-using System.Text;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StardewValley;
+using StardewValley.Menus;
 
 namespace PelicanPocket.UI;
 
 /// <summary>
-/// 中英混排按像素宽度精准换行与复古像素装饰绘制辅助。
+/// 星露谷原版像素木纹框与缩放文字渲染辅助。
 /// </summary>
 public static class TextWrapHelper
 {
-    public static List<string> WrapText(SpriteFont font, string text, int maxWidth)
+    public static TextBoxMetrics MeasureGameFont(SpriteFont font, string text, float scale)
     {
-        var lines = new List<string>();
-        if (string.IsNullOrEmpty(text) || maxWidth <= 20)
-            return lines;
-
-        string[] paragraphs = text.Replace("\r\n", "\n").Split('\n');
-        foreach (string para in paragraphs)
-        {
-            if (para.Length == 0)
-            {
-                lines.Add("");
-                continue;
-            }
-
-            var current = new StringBuilder();
-            foreach (char ch in para)
-            {
-                string candidate = current.ToString() + ch;
-                if (current.Length > 0 && font.MeasureString(candidate).X > maxWidth)
-                {
-                    lines.Add(current.ToString());
-                    current.Clear();
-                    if (!char.IsWhiteSpace(ch))
-                        current.Append(ch);
-                }
-                else
-                {
-                    current.Append(ch);
-                }
-            }
-
-            if (current.Length > 0)
-                lines.Add(current.ToString());
-        }
-
-        return lines;
+        if (string.IsNullOrEmpty(text))
+            return new TextBoxMetrics(0f, font.MeasureString("中").Y * scale);
+        Vector2 sz = font.MeasureString(text) * scale;
+        return new TextBoxMetrics(sz.X, sz.Y);
     }
 
-    public static void DrawPixelBorderBox(
+    public static void DrawScaledText(
+        SpriteBatch b,
+        SpriteFont font,
+        string text,
+        Vector2 position,
+        Color color,
+        float scale)
+    {
+        if (string.IsNullOrEmpty(text))
+            return;
+        b.DrawString(font, text, position, color, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.9f);
+    }
+
+    /// <summary>
+    /// 使用星露谷原版手绘木纹九宫格贴图绘制主容器外壳（融入原版美术，告别简陋黑框）。
+    /// </summary>
+    public static void DrawStardewWoodFrame(SpriteBatch b, Rectangle bounds)
+    {
+        IClickableMenu.drawTextureBox(
+            b,
+            Game1.menuTexture,
+            new Rectangle(0, 256, 60, 60),
+            bounds.X,
+            bounds.Y,
+            bounds.Width,
+            bounds.Height,
+            Color.White,
+            scale: 1f,
+            drawShadow: true);
+    }
+
+    /// <summary>
+    /// 使用星露谷原版自带的像素叉号按钮贴图。
+    /// </summary>
+    public static void DrawStardewCloseButton(SpriteBatch b, Rectangle bounds, bool hovered)
+    {
+        float drawScale = hovered ? 3.2f : 3.0f;
+        var src = new Rectangle(337, 494, 12, 12);
+        var center = new Vector2(bounds.Center.X, bounds.Center.Y);
+        b.Draw(
+            Game1.mouseCursors,
+            center,
+            src,
+            Color.White,
+            0f,
+            new Vector2(6, 6),
+            drawScale,
+            SpriteEffects.None,
+            0.95f);
+    }
+
+    public static void DrawSoftCard(
         SpriteBatch b,
         Rectangle rect,
         Color fillColor,
-        Color borderColor,
+        Color? borderColor,
         int borderThickness = 2)
     {
         b.Draw(Game1.staminaRect, rect, fillColor);
-        // 上
-        b.Draw(Game1.staminaRect, new Rectangle(rect.X, rect.Y, rect.Width, borderThickness), borderColor);
-        // 下
-        b.Draw(Game1.staminaRect, new Rectangle(rect.X, rect.Bottom - borderThickness, rect.Width, borderThickness), borderColor);
-        // 左
-        b.Draw(Game1.staminaRect, new Rectangle(rect.X, rect.Y, borderThickness, rect.Height), borderColor);
-        // 右
-        b.Draw(Game1.staminaRect, new Rectangle(rect.Right - borderThickness, rect.Y, borderThickness, rect.Height), borderColor);
+        if (borderColor.HasValue)
+        {
+            Color c = borderColor.Value;
+            b.Draw(Game1.staminaRect, new Rectangle(rect.X, rect.Y, rect.Width, borderThickness), c);
+            b.Draw(Game1.staminaRect, new Rectangle(rect.X, rect.Bottom - borderThickness, rect.Width, borderThickness), c);
+            b.Draw(Game1.staminaRect, new Rectangle(rect.X, rect.Y, borderThickness, rect.Height), c);
+            b.Draw(Game1.staminaRect, new Rectangle(rect.Right - borderThickness, rect.Y, borderThickness, rect.Height), c);
+        }
     }
 
-    public static void DrawTagPill(
+    public static void DrawLaidOutBlock(
         SpriteBatch b,
         SpriteFont font,
-        string label,
-        int x,
-        int y,
-        Color bgColor,
-        Color textColor)
+        LaidOutTextBlock block,
+        Color color)
     {
-        Vector2 size = font.MeasureString(label);
-        var rect = new Rectangle(x, y, (int)Math.Ceiling(size.X) + 14, (int)Math.Ceiling(size.Y) + 4);
-        b.Draw(Game1.staminaRect, rect, bgColor);
-        b.DrawString(font, label, new Vector2(x + 7, y + 2), textColor);
-    }
-
-    public static int DrawWrappedLines(
-        SpriteBatch b,
-        SpriteFont font,
-        IReadOnlyList<string> lines,
-        int x,
-        int y,
-        Color color,
-        int lineSpacing = 2)
-    {
-        int lineHeight = (int)Math.Ceiling(font.MeasureString("中").Y) + lineSpacing;
-        int curY = y;
-        foreach (string line in lines)
+        int curY = block.Bounds.Y;
+        foreach (string line in block.Lines)
         {
             if (!string.IsNullOrEmpty(line))
-                b.DrawString(font, line, new Vector2(x, curY), color);
-            curY += lineHeight;
+                DrawScaledText(b, font, line, new Vector2(block.Bounds.X, curY), color, block.Scale);
+            curY += block.LineHeight;
         }
-        return curY;
     }
+
+    public static Rectangle ToXnaRect(LayoutRect r) => new(r.X, r.Y, r.Width, r.Height);
 }

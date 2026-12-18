@@ -10,7 +10,8 @@ using StardewValley.Menus;
 namespace PelicanPocket.UI;
 
 /// <summary>
-/// 极简复古像素风小手机主界面（4 个扁平标签，零多层套娃，手柄 + 键鼠双模无缝操作）。
+/// 极简星露谷原版木纹羊皮纸风「掌中宝」主界面：
+/// 4 个扁平直达标签、动态精确布局（零越界）、按 F5 免重启热重载主题，支持手柄 + 键鼠双模。
 /// </summary>
 public sealed class PocketPhoneMenu : IClickableMenu
 {
@@ -32,6 +33,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
     }
 
     private readonly ModConfig _config;
+    private readonly PhoneTheme _theme;
+    private readonly Action _reloadTheme;
     private readonly Action _saveConfig;
     private readonly Func<(DayContextSnapshot ctx, IReadOnlyList<ProgressiveTip> tips, List<QuestAdvice> quests, List<NpcProfile> npcs)> _refreshProvider;
     private readonly MultiModelAiClient _aiClient;
@@ -49,39 +52,34 @@ public sealed class PocketPhoneMenu : IClickableMenu
     private int _scrollOffset;
     private int _maxScroll;
     private int _selectedIndex;
+    private bool _closeHovered;
+    private string _toastNotice = "";
+    private int _toastTicks;
+
     private readonly List<InteractiveCard> _cards = new();
     private readonly Rectangle[] _tabRects = new Rectangle[4];
     private Rectangle _closeBtnRect;
     private Rectangle _viewportRect;
 
-    // AI 参谋状态（线程安全）
     private readonly object _aiLock = new();
     private bool _aiLoading;
     private string _aiStatusHeader = "";
-    private string _aiResponseText = "按下方任意场景按钮，将发送精简存档摘要向所选模型请求克制建议（平时零消耗）。";
+    private string _aiResponseText = "选择下方任一场景，按需发送精简存档摘要获取克制建议（未点击时零消耗）。";
 
     private static readonly string[] TabLabels = { "今日", "任务", "人物", "参谋" };
     private static readonly RasterizerState ScissorRasterizer = new() { ScissorTestEnable = true };
-    private static readonly Color ShellColor = new(56, 42, 34);
-    private static readonly Color ScreenBg = new(249, 238, 214);
-    private static readonly Color CardBg = new(242, 228, 198);
-    private static readonly Color CardSelectedBg = new(255, 245, 218);
-    private static readonly Color BorderColor = new(142, 98, 62);
-    private static readonly Color SelectedBorder = new(206, 134, 42);
-    private static readonly Color TextDark = new(52, 35, 24);
-    private static readonly Color TextMuted = new(116, 86, 62);
-    private static readonly Color AccentGreen = new(64, 128, 72);
-    private static readonly Color AccentBlue = new(66, 108, 152);
-    private static readonly Color AccentAlert = new(176, 68, 42);
-    private static readonly Color AccentGold = new(178, 122, 32);
 
     public PocketPhoneMenu(
         ModConfig config,
+        PhoneTheme theme,
+        Action reloadTheme,
         Action saveConfig,
         Func<(DayContextSnapshot ctx, IReadOnlyList<ProgressiveTip> tips, List<QuestAdvice> quests, List<NpcProfile> npcs)> refreshProvider,
         MultiModelAiClient aiClient)
     {
         _config = config;
+        _theme = theme;
+        _reloadTheme = reloadTheme;
         _saveConfig = saveConfig;
         _refreshProvider = refreshProvider;
         _aiClient = aiClient;
@@ -100,34 +98,52 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
     private void RecalculateLayout()
     {
+        var m = _theme.Metrics;
         int vw = Game1.uiViewport.Width;
         int vh = Game1.uiViewport.Height;
 
-        this.width = Math.Min(560, vw - 40);
-        this.height = Math.Min(680, vh - 56);
+        this.width = Math.Min(m.PanelWidth, vw - 40);
+        this.height = Math.Min(m.PanelMaxHeight, vh - 48);
         this.xPositionOnScreen = Math.Max(20, vw - this.width - 36);
-        this.yPositionOnScreen = Math.Max(28, (vh - this.height) / 2);
+        this.yPositionOnScreen = Math.Max(24, (vh - this.height) / 2);
 
-        _closeBtnRect = new Rectangle(this.xPositionOnScreen + this.width - 42, this.yPositionOnScreen + 12, 28, 26);
+        int innerX = this.xPositionOnScreen + 22;
+        int innerW = this.width - 44;
 
-        int tabY = this.yPositionOnScreen + 48;
-        int tabAreaW = this.width - 28;
-        int tabW = (tabAreaW - 12) / 4;
+        var font = Game1.smallFont;
+        int headerH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "中", m.HeaderScale).Height);
+        int tabH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "今日", m.TabScale).Height) + 14;
+        int footerH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "中", m.CaptionScale).Height) + 10;
+
+        _closeBtnRect = new Rectangle(this.xPositionOnScreen + this.width - 52, this.yPositionOnScreen + 16, 36, 36);
+
+        int tabY = this.yPositionOnScreen + 20 + headerH + 10;
+        int tabGap = 6;
+        int tabW = (innerW - tabGap * 3) / 4;
         for (int i = 0; i < 4; i++)
-        {
-            _tabRects[i] = new Rectangle(this.xPositionOnScreen + 14 + i * (tabW + 4), tabY, tabW, 34);
-        }
+            _tabRects[i] = new Rectangle(innerX + i * (tabW + tabGap), tabY, tabW, tabH);
 
-        _viewportRect = new Rectangle(
-            this.xPositionOnScreen + 14,
-            tabY + 42,
-            this.width - 28,
-            this.height - 134);
+        int viewTop = tabY + tabH + 8;
+        int viewBottom = this.yPositionOnScreen + this.height - 18 - footerH;
+        _viewportRect = new Rectangle(innerX, viewTop, innerW, Math.Max(120, viewBottom - viewTop));
     }
 
     public override void gameWindowSizeChanged(Rectangle oldBounds, Rectangle newBounds)
     {
         RecalculateLayout();
+    }
+
+    public override void update(GameTime time)
+    {
+        base.update(time);
+        if (_toastTicks > 0)
+            _toastTicks--;
+    }
+
+    private void ShowToast(string msg)
+    {
+        _toastNotice = msg;
+        _toastTicks = 120;
     }
 
     private void SwitchTab(PhoneTab tab)
@@ -206,6 +222,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
     public override void performHoverAction(int x, int y)
     {
+        _closeHovered = _closeBtnRect.Contains(x, y);
         if (!_viewportRect.Contains(x, y))
             return;
 
@@ -221,7 +238,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
     public override void receiveScrollWheelAction(int direction)
     {
-        int delta = direction > 0 ? -48 : 48;
+        int delta = direction > 0 ? -44 : 44;
         _scrollOffset = Math.Clamp(_scrollOffset + delta, 0, _maxScroll);
     }
 
@@ -264,6 +281,13 @@ public sealed class PocketPhoneMenu : IClickableMenu
     {
         switch (key)
         {
+            case Keys.F5:
+                _reloadTheme();
+                RefreshLiveState();
+                RecalculateLayout();
+                ShowToast("已热重载主题与攻略库");
+                Game1.playSound("coin");
+                break;
             case Keys.Escape:
                 Game1.playSound("bigDeSelect");
                 this.exitThisMenuNoSound();
@@ -300,7 +324,6 @@ public sealed class PocketPhoneMenu : IClickableMenu
         _selectedIndex = Math.Clamp(_selectedIndex + delta, 0, _cards.Count - 1);
         Game1.playSound("shiny4");
 
-        // 自动滚动确保选中卡片在可视区内
         var selectedBounds = _cards[_selectedIndex].Bounds;
         if (selectedBounds.Top < _viewportRect.Top)
             _scrollOffset = Math.Max(0, _scrollOffset - (_viewportRect.Top - selectedBounds.Top + 12));
@@ -321,11 +344,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
         Game1.playSound("smallSelect");
         RefreshLiveState();
 
-        var ctx = _dayCtx;
-        var tips = _tips;
-        var quests = _quests;
-        var npcs = _npcs;
-        string userPrompt = PromptContextBuilder.BuildUserPrompt(preset, ctx, tips, quests, npcs);
+        string userPrompt = PromptContextBuilder.BuildUserPrompt(preset, _dayCtx, _tips, _quests, _npcs);
 
         _ = Task.Run(async () =>
         {
@@ -342,55 +361,63 @@ public sealed class PocketPhoneMenu : IClickableMenu
     public override void draw(SpriteBatch b)
     {
         var font = Game1.smallFont;
+        var m = _theme.Metrics;
         var outer = new Rectangle(this.xPositionOnScreen, this.yPositionOnScreen, this.width, this.height);
 
-        // 1. 复古像素手机外壳
-        TextWrapHelper.DrawPixelBorderBox(b, outer, ShellColor, new Color(34, 24, 18), 3);
-        b.Draw(Game1.staminaRect, new Rectangle(outer.X + outer.Width / 2 - 30, outer.Y + 6, 60, 4), new Color(110, 88, 72));
+        // 1. 星露谷原版手绘木纹九宫格主框架
+        TextWrapHelper.DrawStardewWoodFrame(b, outer);
 
-        // 顶部状态栏
-        string statusTitle = $"鹈鹕镇掌中宝 · {AdvisorRuleEngine.FormatSeasonZh(_dayCtx.Season)}{_dayCtx.DayOfMonth}日 {AdvisorRuleEngine.FormatTime(_dayCtx.TimeOfDay)}";
-        b.DrawString(font, statusTitle, new Vector2(outer.X + 16, outer.Y + 15), new Color(246, 228, 192));
+        // 2. 简洁顶部标题栏 + 原版像素关闭按钮
+        string title = $"鹈鹕镇掌中宝 · {AdvisorRuleEngine.FormatSeasonZh(_dayCtx.Season)}{_dayCtx.DayOfMonth}日 {AdvisorRuleEngine.FormatTime(_dayCtx.TimeOfDay)}";
+        TextWrapHelper.DrawScaledText(b, font, title, new Vector2(outer.X + 24, outer.Y + 20), _theme.HeaderText, m.HeaderScale);
+        TextWrapHelper.DrawStardewCloseButton(b, _closeBtnRect, _closeHovered);
 
-        // 关闭按钮
-        TextWrapHelper.DrawPixelBorderBox(b, _closeBtnRect, new Color(158, 66, 48), new Color(92, 34, 24), 2);
-        b.DrawString(font, "X", new Vector2(_closeBtnRect.X + 8, _closeBtnRect.Y + 2), Color.White);
-
-        // 2. 顶部 4 个扁平 Tab
+        // 3. 顶部 4 个扁平 Tab（无粗硬黑框，柔和暖羊皮纸风格）
         for (int i = 0; i < 4; i++)
         {
             bool active = (int)_activeTab == i;
-            Color tabBg = active ? ScreenBg : new Color(102, 78, 58);
-            Color tabText = active ? TextDark : new Color(235, 220, 196);
-            TextWrapHelper.DrawPixelBorderBox(b, _tabRects[i], tabBg, active ? SelectedBorder : new Color(72, 52, 38), 2);
-            Vector2 sz = font.MeasureString(TabLabels[i]);
-            b.DrawString(font, TabLabels[i], new Vector2(_tabRects[i].Center.X - sz.X / 2f, _tabRects[i].Center.Y - sz.Y / 2f + 1), tabText);
+            Color tabBg = active ? _theme.TabActiveBg : _theme.TabInactiveBg;
+            Color tabBorder = active ? _theme.SelectedBorder : _theme.TabBorder;
+            TextWrapHelper.DrawSoftCard(b, _tabRects[i], tabBg, tabBorder, active ? 2 : 1);
+
+            var sz = TextWrapHelper.MeasureGameFont(font, TabLabels[i], m.TabScale);
+            TextWrapHelper.DrawScaledText(
+                b,
+                font,
+                TabLabels[i],
+                new Vector2(_tabRects[i].Center.X - sz.Width / 2f, _tabRects[i].Center.Y - sz.Height / 2f),
+                active ? _theme.TextPrimary : new Color(92, 62, 36),
+                m.TabScale);
         }
 
-        // 3. 屏幕内容区（带剪裁滚动）
-        TextWrapHelper.DrawPixelBorderBox(b, _viewportRect, ScreenBg, BorderColor, 2);
+        // 4. 内容滚动视口（简洁底色 + 顶部分割线，不再层层套框）
+        b.Draw(Game1.staminaRect, _viewportRect, _theme.ScreenBg);
+        b.Draw(Game1.staminaRect, new Rectangle(_viewportRect.X, _viewportRect.Y, _viewportRect.Width, 2), _theme.CardDivider);
 
         _cards.Clear();
         int totalHeight = DrawActiveTabContentWithScissor(b, font);
-        _maxScroll = Math.Max(0, totalHeight - (_viewportRect.Height - 16));
+        _maxScroll = Math.Max(0, totalHeight - (_viewportRect.Height - 10));
         _scrollOffset = Math.Clamp(_scrollOffset, 0, _maxScroll);
         if (_cards.Count > 0)
             _selectedIndex = Math.Clamp(_selectedIndex, 0, _cards.Count - 1);
 
-        // 极细滚动条
+        // 细滚动条
         if (_maxScroll > 0)
         {
             int trackH = _viewportRect.Height - 12;
             int thumbH = Math.Max(28, trackH * _viewportRect.Height / Math.Max(1, totalHeight));
             int thumbY = _viewportRect.Y + 6 + (int)((trackH - thumbH) * (_scrollOffset / (float)_maxScroll));
-            b.Draw(Game1.staminaRect, new Rectangle(_viewportRect.Right - 7, thumbY, 4, thumbH), BorderColor);
+            b.Draw(Game1.staminaRect, new Rectangle(_viewportRect.Right - 5, thumbY, 4, thumbH), _theme.TabBorder * 0.75f);
         }
 
-        // 4. 底部极简键位提示条（自动适配手柄/键鼠）
-        string footerHint = Game1.options.gamepadControls
-            ? "[LB/RB]切页  [↑↓]选择  [A]展开/确认  [X]锁定/关注  [B]收起"
-            : "点击切换与展开  |  滚轮滑动  |  右键/ESC 收起";
-        b.DrawString(font, footerHint, new Vector2(outer.X + 16, outer.Bottom - 32), new Color(224, 206, 176));
+        // 5. 底部极简提示条（热重载提示优先展示 2 秒）
+        string footer = _toastTicks > 0
+            ? _toastNotice
+            : (Game1.options.gamepadControls
+                ? "[LB/RB]切页  [↑↓]选卡  [A]展开  [X]锁定/关注  [B]收起"
+                : "点击展开详情  |  滚轮滑动  |  F5 热重载样式  |  右键/ESC 收起");
+        int footerY = _viewportRect.Bottom + 7;
+        TextWrapHelper.DrawScaledText(b, font, footer, new Vector2(_viewportRect.X + 2, footerY), _toastTicks > 0 ? _theme.AccentGreen : _theme.FooterText, m.CaptionScale);
 
         if (!Game1.options.hardwareCursor)
             this.drawMouse(b);
@@ -399,7 +426,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
     private int DrawActiveTabContentWithScissor(SpriteBatch b, SpriteFont font)
     {
         Rectangle prevScissor = b.GraphicsDevice.ScissorRectangle;
-        var innerClip = new Rectangle(_viewportRect.X + 4, _viewportRect.Y + 4, _viewportRect.Width - 10, _viewportRect.Height - 8);
+        var innerClip = new Rectangle(_viewportRect.X, _viewportRect.Y + 2, _viewportRect.Width - 6, _viewportRect.Height - 4);
         var clipRect = Rectangle.Intersect(innerClip, b.GraphicsDevice.Viewport.Bounds);
         if (clipRect.Width <= 0 || clipRect.Height <= 0)
             return 0;
@@ -408,8 +435,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
         b.GraphicsDevice.ScissorRectangle = clipRect;
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, ScissorRasterizer);
 
-        int startX = _viewportRect.X + 12;
-        int contentW = _viewportRect.Width - 30;
+        int startX = _viewportRect.X + 6;
+        int contentW = _viewportRect.Width - 18;
         int curY = _viewportRect.Y + 10 - _scrollOffset;
         int originY = curY;
 
@@ -426,81 +453,119 @@ public sealed class PocketPhoneMenu : IClickableMenu
         b.GraphicsDevice.ScissorRectangle = prevScissor;
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
 
-        return curY - originY + 16;
+        return curY - originY + 12;
+    }
+
+    private Color ResolveRoleColor(string role, bool isAlertTitle = false) => role switch
+    {
+        "title" => isAlertTitle ? _theme.AccentAlert : _theme.TextPrimary,
+        "blue" => _theme.AccentBlue,
+        "green" => _theme.AccentGreen,
+        "alert" => _theme.AccentAlert,
+        "gold" => _theme.AccentGold,
+        "muted" => _theme.TextMuted,
+        _ => _theme.TextPrimary
+    };
+
+    private void RenderCard(
+        SpriteBatch b,
+        SpriteFont font,
+        CardLayoutResult layout,
+        bool selected,
+        bool isAlert,
+        string? actionBtnLabel,
+        bool actionBtnActive,
+        Color? activeBtnColor = null)
+    {
+        var rect = TextWrapHelper.ToXnaRect(layout.CardBounds);
+        Color bg = selected ? _theme.CardSelectedBg : _theme.CardBg;
+        Color? border = selected ? _theme.SelectedBorder : (isAlert ? _theme.AccentAlert * 0.65f : null);
+        TextWrapHelper.DrawSoftCard(b, rect, bg, border, selected ? 2 : 1);
+
+        // 非选中态底部极浅分隔线，替代死板四周边框
+        if (!selected && !isAlert)
+            b.Draw(Game1.staminaRect, new Rectangle(rect.X + 8, rect.Bottom - 1, rect.Width - 16, 1), _theme.CardDivider);
+
+        TextWrapHelper.DrawLaidOutBlock(b, font, layout.TitleBlock, ResolveRoleColor("title", isAlert));
+
+        if (layout.ActionButtonBounds.HasValue && !string.IsNullOrWhiteSpace(actionBtnLabel))
+        {
+            var btnRect = TextWrapHelper.ToXnaRect(layout.ActionButtonBounds.Value);
+            Color btnFill = actionBtnActive ? (activeBtnColor ?? _theme.AccentGreen) : _theme.TabInactiveBg;
+            TextWrapHelper.DrawSoftCard(b, btnRect, btnFill, _theme.TabBorder, 1);
+            var sz = TextWrapHelper.MeasureGameFont(font, actionBtnLabel, _theme.Metrics.CaptionScale);
+            TextWrapHelper.DrawScaledText(
+                b,
+                font,
+                actionBtnLabel,
+                new Vector2(btnRect.Center.X - sz.Width / 2f, btnRect.Center.Y - sz.Height / 2f),
+                actionBtnActive ? Color.White : _theme.TextPrimary,
+                _theme.Metrics.CaptionScale);
+        }
+
+        foreach (var body in layout.BodyBlocks)
+            TextWrapHelper.DrawLaidOutBlock(b, font, body, ResolveRoleColor(body.ColorRole));
+
+        if (layout.FooterBlock is not null)
+            TextWrapHelper.DrawLaidOutBlock(b, font, layout.FooterBlock, _theme.TextMuted);
     }
 
     private int DrawTodayTab(SpriteBatch b, SpriteFont font, int x, int y, int w)
     {
-        int lineH = (int)Math.Ceiling(font.MeasureString("中").Y) + 2;
+        var m = _theme.Metrics;
+        TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
 
-        // 顶部状态概览条
-        string summary = $"天气：{AdvisorRuleEngine.FormatWeatherZh(_dayCtx)}  ｜  运势：{AdvisorRuleEngine.FormatLuckLabel(_dayCtx.DailyLuck)}  ｜  本季剩 {_dayCtx.DaysLeftInSeason} 天";
-        var sumLines = TextWrapHelper.WrapText(font, summary, w - 16);
-        var sumRect = new Rectangle(x, y, w, sumLines.Count * lineH + 14);
-        TextWrapHelper.DrawPixelBorderBox(b, sumRect, new Color(236, 219, 184), BorderColor, 2);
-        TextWrapHelper.DrawWrappedLines(b, font, sumLines, x + 8, y + 7, TextDark);
-        y += sumRect.Height + 10;
-
-        for (int i = 0; i < _tips.Count; i++)
+        // 顶部一行干净概览
+        string summary = $"天气：{AdvisorRuleEngine.FormatWeatherZh(_dayCtx)}   运势：{AdvisorRuleEngine.FormatLuckLabel(_dayCtx.DailyLuck)}   本季剩 {_dayCtx.DaysLeftInSeason} 天";
+        var sumLines = CardLayoutEngine.WrapText(summary, m.BodyScale, w - 12, Measure);
+        int sumLineH = CardLayoutEngine.ComputeLineHeight(m.BodyScale, 4, Measure);
+        int sumY = y;
+        foreach (string line in sumLines)
         {
-            var tip = _tips[i];
+            TextWrapHelper.DrawScaledText(b, font, line, new Vector2(x + 4, sumY), _theme.TextMuted, m.BodyScale);
+            sumY += sumLineH;
+        }
+        y = sumY + 6;
+
+        foreach (var tip in _tips)
+        {
             int level = GetRevealLevel($"tip:{tip.Id}");
             bool selected = _cards.Count == _selectedIndex;
 
-            var bodyLines = new List<(string text, Color color)>();
-            foreach (var l in TextWrapHelper.WrapText(font, tip.Level1, w - 20))
-                bodyLines.Add((l, TextDark));
-
-            if (level >= 2 && !string.IsNullOrWhiteSpace(tip.Level2))
+            var blocks = new List<TextBlockSpec>
             {
-                foreach (var l in TextWrapHelper.WrapText(font, $"[详情] {tip.Level2}", w - 20))
-                    bodyLines.Add((l, AccentBlue));
-            }
-            if (level >= 3 && !string.IsNullOrWhiteSpace(tip.Level3))
-            {
-                foreach (var l in TextWrapHelper.WrapText(font, $"[策略] {tip.Level3}", w - 20))
-                    bodyLines.Add((l, AccentGreen));
-            }
-
-            int cardH = 38 + bodyLines.Count * lineH + 22;
-            var rect = new Rectangle(x, y, w, cardH);
-
-            TextWrapHelper.DrawPixelBorderBox(
-                b,
-                rect,
-                selected ? CardSelectedBg : CardBg,
-                selected ? SelectedBorder : (tip.IsSpecialAlert ? AccentAlert : BorderColor),
-                selected ? 3 : 2);
-
-            Color tagBg = tip.IsSpecialAlert ? AccentAlert : AccentGreen;
-            TextWrapHelper.DrawTagPill(b, font, tip.Tag, x + 10, y + 8, tagBg, Color.White);
-            int tagW = (int)Math.Ceiling(font.MeasureString(tip.Tag).X) + 22;
-            b.DrawString(font, tip.Title, new Vector2(x + 10 + tagW, y + 10), TextDark);
-
-            int textY = y + 38;
-            foreach (var (line, color) in bodyLines)
-            {
-                b.DrawString(font, line, new Vector2(x + 10, textY), color);
-                textY += lineH;
-            }
-
-            string hintStep = level switch
-            {
-                1 => "点按展开详情 (L1/3)",
-                2 => "点按展开策略建议 (L2/3)",
-                _ => "点按收起至轻提示 (L3/3)"
+                new() { Text = tip.Level1, Scale = m.BodyScale, ColorRole = "primary" }
             };
-            b.DrawString(font, hintStep, new Vector2(x + 10, rect.Bottom - 22), TextMuted);
+            if (level >= 2 && !string.IsNullOrWhiteSpace(tip.Level2))
+                blocks.Add(new TextBlockSpec { Text = $"详情 · {tip.Level2}", Scale = m.BodyScale, ColorRole = "blue" });
+            if (level >= 3 && !string.IsNullOrWhiteSpace(tip.Level3))
+                blocks.Add(new TextBlockSpec { Text = $"策略 · {tip.Level3}", Scale = m.BodyScale, ColorRole = "green" });
+
+            var spec = new CardSpec
+            {
+                HeaderTag = tip.Tag,
+                Title = tip.Title,
+                BodyBlocks = blocks,
+                FooterCaption = level switch
+                {
+                    1 => "点按展开详情 (1/3)",
+                    2 => "点按查看策略建议 (2/3)",
+                    _ => "点按收起至轻提示 (3/3)"
+                }
+            };
+
+            var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
+            RenderCard(b, font, layout, selected, tip.IsSpecialAlert, null, false);
 
             string tipId = tip.Id;
             _cards.Add(new InteractiveCard
             {
                 Id = tipId,
-                Bounds = rect,
+                Bounds = TextWrapHelper.ToXnaRect(layout.CardBounds),
                 PrimaryAction = () => CycleRevealLevel($"tip:{tipId}", 3)
             });
 
-            y += cardH + 8;
+            y += layout.CardBounds.Height + m.CardGap;
         }
 
         return y;
@@ -508,112 +573,85 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
     private int DrawQuestsTab(SpriteBatch b, SpriteFont font, int x, int y, int w)
     {
-        int lineH = (int)Math.Ceiling(font.MeasureString("中").Y) + 2;
+        var m = _theme.Metrics;
+        TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
 
         if (_quests.Count == 0)
         {
-            var emptyLines = TextWrapHelper.WrapText(font, "当前任务日志中没有进行中的任务。接到信件或公告板委托后会自动显示在这里。", w - 16);
-            TextWrapHelper.DrawWrappedLines(b, font, emptyLines, x + 8, y + 10, TextMuted);
-            return y + 80;
+            var emptyLines = CardLayoutEngine.WrapText("当前任务日志中没有进行中的任务。接到信件或公告板委托后会自动显示在这里。", m.BodyScale, w - 12, Measure);
+            int lh = CardLayoutEngine.ComputeLineHeight(m.BodyScale, m.LineSpacing, Measure);
+            int cur = y + 8;
+            foreach (string line in emptyLines)
+            {
+                TextWrapHelper.DrawScaledText(b, font, line, new Vector2(x + 6, cur), _theme.TextMuted, m.BodyScale);
+                cur += lh;
+            }
+            return cur + 20;
         }
 
         foreach (var q in _quests)
         {
             int level = GetRevealLevel($"quest:{q.Key}");
             bool selected = _cards.Count == _selectedIndex;
+            var blocks = new List<TextBlockSpec>();
 
-            var lines = new List<(string text, Color color)>();
-
-            // 库存状态（始终展示，治进度焦虑核心）
             if (!string.IsNullOrWhiteSpace(q.TargetItemName))
             {
                 string chestSummary = q.ChestHits.Count > 0
                     ? string.Join("，", q.ChestHits.Take(3).Select(h => $"{h.LocationLabel}×{h.Count}"))
                     : "仓库无";
                 string stockText = $"目标：{q.TargetItemName}×{q.RequiredCount}｜背包 {q.BackpackCount}｜{chestSummary}";
-                Color stockColor = q.TotalOwned >= q.RequiredCount ? AccentGreen : TextDark;
-                foreach (var l in TextWrapHelper.WrapText(font, stockText, w - 20))
-                    lines.Add((l, stockColor));
+                blocks.Add(new TextBlockSpec
+                {
+                    Text = stockText,
+                    Scale = m.BodyScale,
+                    ColorRole = q.TotalOwned >= q.RequiredCount ? "green" : "primary"
+                });
 
                 if (q.NeededForBundle)
-                {
-                    foreach (var l in TextWrapHelper.WrapText(font, "注意：社区中心献祭目前仍缺此物品！", w - 20))
-                        lines.Add((l, AccentAlert));
-                }
+                    blocks.Add(new TextBlockSpec { Text = "提醒：社区中心献祭仍缺此物品，建议优先留样。", Scale = m.BodyScale, ColorRole = "alert" });
             }
 
-            // NPC 去向（L1 片区 / L2 完整日程）
             if (!string.IsNullOrWhiteSpace(q.TargetNpcDisplayName))
             {
                 string npcText = level >= 2 && !string.IsNullOrWhiteSpace(q.NpcScheduleLevel2)
-                    ? $"交付 {q.TargetNpcDisplayName} 日程：{q.NpcScheduleLevel2}"
-                    : $"交付 {q.TargetNpcDisplayName}：{q.NpcAreaLevel1}";
-                foreach (var l in TextWrapHelper.WrapText(font, npcText, w - 20))
-                    lines.Add((l, AccentBlue));
+                    ? $"{q.TargetNpcDisplayName} 日程：{q.NpcScheduleLevel2}"
+                    : $"{q.TargetNpcDisplayName}：{q.NpcAreaLevel1}";
+                blocks.Add(new TextBlockSpec { Text = npcText, Scale = m.BodyScale, ColorRole = "blue" });
             }
 
-            // 获取线索 L1 -> L2 -> L3
             if (!string.IsNullOrWhiteSpace(q.HintLevel1))
-            {
-                foreach (var l in TextWrapHelper.WrapText(font, $"[线索] {q.HintLevel1}", w - 20))
-                    lines.Add((l, TextDark));
-            }
+                blocks.Add(new TextBlockSpec { Text = $"线索 · {q.HintLevel1}", Scale = m.BodyScale, ColorRole = "primary" });
             if (level >= 2 && !string.IsNullOrWhiteSpace(q.HintLevel2))
-            {
-                foreach (var l in TextWrapHelper.WrapText(font, $"[获取] {q.HintLevel2}", w - 20))
-                    lines.Add((l, AccentBlue));
-            }
+                blocks.Add(new TextBlockSpec { Text = $"获取 · {q.HintLevel2}", Scale = m.BodyScale, ColorRole = "blue" });
             if (level >= 3 && !string.IsNullOrWhiteSpace(q.HintLevel3))
-            {
-                foreach (var l in TextWrapHelper.WrapText(font, $"[策略] {q.HintLevel3}", w - 20))
-                    lines.Add((l, AccentGreen));
-            }
+                blocks.Add(new TextBlockSpec { Text = $"策略 · {q.HintLevel3}", Scale = m.BodyScale, ColorRole = "green" });
 
-            int cardH = 40 + lines.Count * lineH + 22;
-            var rect = new Rectangle(x, y, w, cardH);
-            var pinBtnRect = new Rectangle(rect.Right - 84, y + 7, 74, 26);
-
-            TextWrapHelper.DrawPixelBorderBox(
-                b,
-                rect,
-                selected ? CardSelectedBg : CardBg,
-                selected ? SelectedBorder : (q.IsPinned ? AccentGold : BorderColor),
-                selected ? 3 : 2);
-
-            string titlePrefix = q.IsPinned ? "★ " : "";
-            string titleShown = titlePrefix + q.Title;
-            if (font.MeasureString(titleShown).X > w - 105)
-                titleShown = titleShown.Substring(0, Math.Min(titleShown.Length, 14)) + "…";
-            b.DrawString(font, titleShown, new Vector2(x + 10, y + 10), q.IsPinned ? AccentGold : TextDark);
-
-            // 锁定按钮
-            TextWrapHelper.DrawPixelBorderBox(b, pinBtnRect, q.IsPinned ? AccentGold : new Color(150, 126, 98), new Color(88, 66, 44), 2);
             string pinLabel = q.IsPinned ? "已锁定" : "锁定";
-            Vector2 pinSz = font.MeasureString(pinLabel);
-            b.DrawString(font, pinLabel, new Vector2(pinBtnRect.Center.X - pinSz.X / 2f, pinBtnRect.Center.Y - pinSz.Y / 2f), Color.White);
-
-            int textY = y + 40;
-            foreach (var (line, color) in lines)
+            var spec = new CardSpec
             {
-                b.DrawString(font, line, new Vector2(x + 10, textY), color);
-                textY += lineH;
-            }
-
-            string hintStep = level switch
-            {
-                1 => "点按展开精确获取与日程 (L1/3)",
-                2 => "点按展开策略与献祭取舍 (L2/3)",
-                _ => "点按收起至轻线索 (L3/3)"
+                HeaderTag = q.IsPinned ? "锁定" : "",
+                Title = q.Title,
+                ActionButtonLabel = pinLabel,
+                BodyBlocks = blocks,
+                FooterCaption = level switch
+                {
+                    1 => "点按展开精确获取与日程 (1/3)",
+                    2 => "点按展开策略与献祭取舍 (2/3)",
+                    _ => "点按收起至轻线索 (3/3)"
+                }
             };
-            b.DrawString(font, hintStep, new Vector2(x + 10, rect.Bottom - 22), TextMuted);
+
+            var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
+            RenderCard(b, font, layout, selected, q.NeededForBundle, pinLabel, q.IsPinned, _theme.AccentGold);
 
             string questKey = q.Key;
             bool wasPinned = q.IsPinned;
             _cards.Add(new InteractiveCard
             {
                 Id = questKey,
-                Bounds = rect,
-                SecondaryBounds = pinBtnRect,
+                Bounds = TextWrapHelper.ToXnaRect(layout.CardBounds),
+                SecondaryBounds = layout.ActionButtonBounds.HasValue ? TextWrapHelper.ToXnaRect(layout.ActionButtonBounds.Value) : Rectangle.Empty,
                 PrimaryAction = () => CycleRevealLevel($"quest:{questKey}", 3),
                 SecondaryAction = () =>
                 {
@@ -624,7 +662,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 }
             });
 
-            y += cardH + 8;
+            y += layout.CardBounds.Height + m.CardGap;
         }
 
         return y;
@@ -632,9 +670,9 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
     private int DrawNpcsTab(SpriteBatch b, SpriteFont font, int x, int y, int w)
     {
-        int lineH = (int)Math.Ceiling(font.MeasureString("中").Y) + 2;
+        var m = _theme.Metrics;
+        TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
 
-        // 顶部提示 + 展开全部村民切换按钮
         int trackedCount = _npcs.Count(n => n.IsTracked);
         var visibleNpcs = _showAllNpcs
             ? _npcs
@@ -643,17 +681,20 @@ public sealed class PocketPhoneMenu : IClickableMenu
         if (!_showAllNpcs && visibleNpcs.Count == 0)
             visibleNpcs = _npcs.Take(6).ToList();
 
-        string filterLabel = _showAllNpcs
-            ? $"显示全部村民 ({_npcs.Count}) · 点此切回关注列表"
-            : $"已关注 {trackedCount} 人 · 点此展开全部村民以便添加关注";
-        var toggleRect = new Rectangle(x, y, w, 32);
+        // 顶部切换全部/关注条
+        var toggleSpec = new CardSpec
+        {
+            Title = _showAllNpcs
+                ? $"全部村民 ({_npcs.Count}) · 点此只看已关注"
+                : $"已关注 {trackedCount} 人 · 点此展开全部村民添加关注"
+        };
+        var toggleLayout = CardLayoutEngine.LayoutCard(toggleSpec, x, y, w, m, Measure);
         bool toggleSelected = _cards.Count == _selectedIndex;
-        TextWrapHelper.DrawPixelBorderBox(b, toggleRect, toggleSelected ? CardSelectedBg : new Color(234, 216, 180), toggleSelected ? SelectedBorder : BorderColor, 2);
-        b.DrawString(font, filterLabel, new Vector2(x + 10, y + 6), AccentBlue);
+        RenderCard(b, font, toggleLayout, toggleSelected, false, null, false);
         _cards.Add(new InteractiveCard
         {
             Id = "npc-toggle-all",
-            Bounds = toggleRect,
+            Bounds = TextWrapHelper.ToXnaRect(toggleLayout.CardBounds),
             PrimaryAction = () =>
             {
                 _showAllNpcs = !_showAllNpcs;
@@ -661,86 +702,68 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 Game1.playSound("smallSelect");
             }
         });
-        y += 40;
+        y += toggleLayout.CardBounds.Height + m.CardGap;
 
         foreach (var npc in visibleNpcs)
         {
             bool expanded = _expandedNpcIds.Contains(npc.InternalName);
             bool selected = _cards.Count == _selectedIndex;
+            var blocks = new List<TextBlockSpec>();
 
-            var lines = new List<(string text, Color color)>();
+            blocks.Add(new TextBlockSpec
+            {
+                Text = expanded ? $"今日日程：{npc.ScheduleDetailLevel2}" : npc.ScheduleSummaryLevel1,
+                Scale = m.BodyScale,
+                ColorRole = "primary"
+            });
 
-            // 去向（默认 L1，展开 L2 完整日程）
-            string locLine = expanded ? $"今日日程：{npc.ScheduleDetailLevel2}" : npc.ScheduleSummaryLevel1;
-            foreach (var l in TextWrapHelper.WrapText(font, locLine, w - 20))
-                lines.Add((l, TextDark));
-
-            // 参考 Lookup Anything：优先直接展示背包已有 + 仓库已有
             string bpText = npc.BackpackGifts.Count > 0
                 ? "背包可送：" + string.Join("、", npc.BackpackGifts.Take(4).Select(FormatGiftMatch))
                 : "背包可送：无";
-            foreach (var l in TextWrapHelper.WrapText(font, bpText, w - 20))
-                lines.Add((l, npc.BackpackGifts.Count > 0 ? AccentGreen : TextMuted));
+            blocks.Add(new TextBlockSpec
+            {
+                Text = bpText,
+                Scale = m.BodyScale,
+                ColorRole = npc.BackpackGifts.Count > 0 ? "green" : "muted"
+            });
 
             string stText = npc.StorageGifts.Count > 0
                 ? "仓库可送：" + string.Join("；", npc.StorageGifts.Take(3).Select(g => $"{FormatGiftMatch(g)}({g.SourceLabel})"))
                 : "仓库可送：无";
-            foreach (var l in TextWrapHelper.WrapText(font, stText, w - 20))
-                lines.Add((l, npc.StorageGifts.Count > 0 ? AccentBlue : TextMuted));
+            blocks.Add(new TextBlockSpec
+            {
+                Text = stText,
+                Scale = m.BodyScale,
+                ColorRole = npc.StorageGifts.Count > 0 ? "blue" : "muted"
+            });
 
-            // 按需展开：暂无但 TA 最爱/喜欢的物品
             if (expanded)
             {
                 if (npc.UnownedLovedGifts.Count > 0)
-                {
-                    foreach (var l in TextWrapHelper.WrapText(font, "暂无但最爱：" + string.Join("、", npc.UnownedLovedGifts), w - 20))
-                        lines.Add((l, AccentAlert));
-                }
+                    blocks.Add(new TextBlockSpec { Text = "暂无但最爱：" + string.Join("、", npc.UnownedLovedGifts), Scale = m.BodyScale, ColorRole = "alert" });
                 if (npc.UnownedLikedGifts.Count > 0)
-                {
-                    foreach (var l in TextWrapHelper.WrapText(font, "暂无但喜欢：" + string.Join("、", npc.UnownedLikedGifts), w - 20))
-                        lines.Add((l, TextMuted));
-                }
+                    blocks.Add(new TextBlockSpec { Text = "暂无但喜欢：" + string.Join("、", npc.UnownedLikedGifts), Scale = m.BodyScale, ColorRole = "muted" });
             }
 
-            int cardH = 38 + lines.Count * lineH + 22;
-            var rect = new Rectangle(x, y, w, cardH);
-            var trackBtnRect = new Rectangle(rect.Right - 84, y + 6, 74, 26);
-
-            TextWrapHelper.DrawPixelBorderBox(
-                b,
-                rect,
-                selected ? CardSelectedBg : CardBg,
-                selected ? SelectedBorder : (npc.IsBirthdayToday ? AccentAlert : BorderColor),
-                selected ? 3 : 2);
-
-            string nameHeader = $"{npc.DisplayName}  ♥{npc.FriendshipHearts}" + (npc.IsBirthdayToday ? "  [今日生日]" : "");
-            b.DrawString(font, nameHeader, new Vector2(x + 10, y + 9), npc.IsBirthdayToday ? AccentAlert : TextDark);
-
-            TextWrapHelper.DrawPixelBorderBox(b, trackBtnRect, npc.IsTracked ? AccentGreen : new Color(150, 126, 98), new Color(72, 54, 38), 2);
             string trackLabel = npc.IsTracked ? "已关注" : "+关注";
-            Vector2 tSz = font.MeasureString(trackLabel);
-            b.DrawString(font, trackLabel, new Vector2(trackBtnRect.Center.X - tSz.X / 2f, trackBtnRect.Center.Y - tSz.Y / 2f), Color.White);
-
-            int textY = y + 38;
-            foreach (var (line, color) in lines)
+            var spec = new CardSpec
             {
-                b.DrawString(font, line, new Vector2(x + 10, textY), color);
-                textY += lineH;
-            }
+                HeaderTag = npc.IsBirthdayToday ? "生日" : "",
+                Title = $"{npc.DisplayName}  ♥{npc.FriendshipHearts}",
+                ActionButtonLabel = trackLabel,
+                BodyBlocks = blocks,
+                FooterCaption = expanded ? "点按收起未拥有礼物与完整日程" : "点按展开完整日程与未拥有喜爱礼物"
+            };
 
-            b.DrawString(
-                font,
-                expanded ? "点按收起未拥有礼物与详细日程" : "点按展开完整日程与未拥有喜爱礼物",
-                new Vector2(x + 10, rect.Bottom - 22),
-                TextMuted);
+            var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
+            RenderCard(b, font, layout, selected, npc.IsBirthdayToday, trackLabel, npc.IsTracked, _theme.AccentGreen);
 
             string internalName = npc.InternalName;
             _cards.Add(new InteractiveCard
             {
                 Id = internalName,
-                Bounds = rect,
-                SecondaryBounds = trackBtnRect,
+                Bounds = TextWrapHelper.ToXnaRect(layout.CardBounds),
+                SecondaryBounds = layout.ActionButtonBounds.HasValue ? TextWrapHelper.ToXnaRect(layout.ActionButtonBounds.Value) : Rectangle.Empty,
                 PrimaryAction = () =>
                 {
                     if (!_expandedNpcIds.Add(internalName))
@@ -756,7 +779,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 }
             });
 
-            y += cardH + 8;
+            y += layout.CardBounds.Height + m.CardGap;
         }
 
         return y;
@@ -764,7 +787,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
     private int DrawAdvisorTab(SpriteBatch b, SpriteFont font, int x, int y, int w)
     {
-        int lineH = (int)Math.Ceiling(font.MeasureString("中").Y) + 2;
+        var m = _theme.Metrics;
+        TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
 
         string statusHeader;
         string responseText;
@@ -776,14 +800,15 @@ public sealed class PocketPhoneMenu : IClickableMenu
             isLoading = _aiLoading;
         }
 
-        // 模型状态条
-        var infoLines = TextWrapHelper.WrapText(font, $"{statusHeader}（可在 GMCM 中自由切换 DeepSeek / OpenAI / Gemini / Claude 等）", w - 16);
-        var infoRect = new Rectangle(x, y, w, infoLines.Count * lineH + 12);
-        TextWrapHelper.DrawPixelBorderBox(b, infoRect, new Color(236, 219, 184), BorderColor, 2);
-        TextWrapHelper.DrawWrappedLines(b, font, infoLines, x + 8, y + 6, TextMuted);
-        y += infoRect.Height + 10;
+        var infoLines = CardLayoutEngine.WrapText($"{statusHeader}（GMCM 可切换多模型）", m.CaptionScale, w - 8, Measure);
+        int infoLh = CardLayoutEngine.ComputeLineHeight(m.CaptionScale, 4, Measure);
+        foreach (string line in infoLines)
+        {
+            TextWrapHelper.DrawScaledText(b, font, line, new Vector2(x + 4, y), _theme.TextMuted, m.CaptionScale);
+            y += infoLh;
+        }
+        y += 6;
 
-        // 3 个零打字快捷参谋按钮
         var presets = new (AiPromptPreset preset, string title, string desc)[]
         {
             (AiPromptPreset.TodayRoute, "规划今日顺路安排", "结合此刻位置、剩余时间、体力与任务给轻松路线"),
@@ -794,40 +819,43 @@ public sealed class PocketPhoneMenu : IClickableMenu
         foreach (var (preset, title, desc) in presets)
         {
             bool selected = _cards.Count == _selectedIndex;
-            var descLines = TextWrapHelper.WrapText(font, desc, w - 20);
-            int btnH = 34 + descLines.Count * lineH + 6;
-            var rect = new Rectangle(x, y, w, btnH);
+            var spec = new CardSpec
+            {
+                Title = isLoading ? $"请求中 · {title}" : $"▶ {title}",
+                BodyBlocks = new List<TextBlockSpec>
+                {
+                    new() { Text = desc, Scale = m.CaptionScale, ColorRole = "muted" }
+                }
+            };
 
-            TextWrapHelper.DrawPixelBorderBox(
-                b,
-                rect,
-                selected ? CardSelectedBg : CardBg,
-                selected ? SelectedBorder : AccentBlue,
-                selected ? 3 : 2);
-
-            b.DrawString(font, isLoading ? $"⏳ {title}" : $"▶ {title}", new Vector2(x + 10, y + 8), AccentBlue);
-            TextWrapHelper.DrawWrappedLines(b, font, descLines, x + 10, y + 34, TextMuted);
+            var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
+            RenderCard(b, font, layout, selected, false, null, false);
 
             var capturedPreset = preset;
             _cards.Add(new InteractiveCard
             {
                 Id = $"ai:{capturedPreset}",
-                Bounds = rect,
+                Bounds = TextWrapHelper.ToXnaRect(layout.CardBounds),
                 PrimaryAction = () => TriggerAiAdvisor(capturedPreset)
             });
 
-            y += btnH + 8;
+            y += layout.CardBounds.Height + m.CardGap;
         }
 
-        // AI 回复区域
-        var respLines = TextWrapHelper.WrapText(font, responseText, w - 20);
-        int respH = Math.Max(110, 32 + respLines.Count * lineH + 14);
-        var respRect = new Rectangle(x, y + 4, w, respH);
-        TextWrapHelper.DrawPixelBorderBox(b, respRect, new Color(255, 250, 236), BorderColor, 2);
-        b.DrawString(font, "参谋建议", new Vector2(x + 10, respRect.Y + 8), AccentGreen);
-        TextWrapHelper.DrawWrappedLines(b, font, respLines, x + 10, respRect.Y + 34, TextDark);
+        // 回复展示卡
+        var replySpec = new CardSpec
+        {
+            HeaderTag = "回复",
+            Title = "参谋建议",
+            BodyBlocks = new List<TextBlockSpec>
+            {
+                new() { Text = responseText, Scale = m.BodyScale, ColorRole = "primary" }
+            }
+        };
+        var replyLayout = CardLayoutEngine.LayoutCard(replySpec, x, y, w, m, Measure);
+        RenderCard(b, font, replyLayout, false, false, null, false);
 
-        return respRect.Bottom + 8;
+        return y + replyLayout.CardBounds.Height + 8;
     }
 
     private static string FormatGiftMatch(GiftMatchItem item)

@@ -8,11 +8,12 @@ using StardewValley.Menus;
 namespace PelicanPocket.UI;
 
 /// <summary>
-/// 起床自动淡入的极简「晨间推送卡片」。
-/// 保持克制：只展示 4~5 行要点，手柄 B / 右键 / 点外侧秒关，A / 左键展开完整小手机。
+/// 起床淡入的极简「晨间推送卡片」（星露谷原版木纹羊皮纸风格，动态布局零越界）。
 /// </summary>
 public sealed class MorningBriefingMenu : IClickableMenu
 {
+    private readonly PhoneTheme _theme;
+    private readonly Action _reloadTheme;
     private readonly DayContextSnapshot _dayCtx;
     private readonly IReadOnlyList<ProgressiveTip> _tips;
     private readonly IReadOnlyList<NpcProfile> _npcs;
@@ -20,23 +21,18 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
     private Rectangle _openButton;
     private Rectangle _closeButton;
-    private int _focusedButton; // 0 = 展开, 1 = 关闭
-
-    private static readonly Color ShellColor = new(56, 42, 34);
-    private static readonly Color ScreenBg = new(249, 238, 214);
-    private static readonly Color CardBg = new(240, 224, 192);
-    private static readonly Color BorderColor = new(138, 96, 62);
-    private static readonly Color TextDark = new(52, 35, 24);
-    private static readonly Color TextMuted = new(115, 86, 62);
-    private static readonly Color AccentGreen = new(64, 128, 72);
-    private static readonly Color AccentAlert = new(176, 68, 42);
+    private int _focusedButton;
 
     public MorningBriefingMenu(
+        PhoneTheme theme,
+        Action reloadTheme,
         DayContextSnapshot dayCtx,
         IReadOnlyList<ProgressiveTip> tips,
         IReadOnlyList<NpcProfile> npcs,
         Action openFullPhone)
     {
+        _theme = theme;
+        _reloadTheme = reloadTheme;
         _dayCtx = dayCtx;
         _tips = tips;
         _npcs = npcs;
@@ -48,16 +44,26 @@ public sealed class MorningBriefingMenu : IClickableMenu
     {
         int vw = Game1.uiViewport.Width;
         int vh = Game1.uiViewport.Height;
+        var m = _theme.Metrics;
 
-        this.width = Math.Min(450, vw - 48);
-        this.height = Math.Min(430, vh - 80);
+        this.width = Math.Min(m.BriefingWidth, vw - 48);
+        this.height = Math.Min(m.BriefingMaxHeight + 80, vh - 64);
         this.xPositionOnScreen = Math.Max(24, vw - this.width - 36);
-        this.yPositionOnScreen = Math.Max(40, (vh - this.height) / 2);
+        this.yPositionOnScreen = Math.Max(32, (vh - this.height) / 2);
 
-        int btnY = this.yPositionOnScreen + this.height - 58;
-        int halfW = (this.width - 44) / 2;
-        _openButton = new Rectangle(this.xPositionOnScreen + 16, btnY, halfW, 40);
-        _closeButton = new Rectangle(this.xPositionOnScreen + 28 + halfW, btnY, halfW, 40);
+        UpdateButtons();
+    }
+
+    private void UpdateButtons()
+    {
+        int innerLeft = this.xPositionOnScreen + 24;
+        int innerW = this.width - 48;
+        int btnH = 38;
+        int btnY = this.yPositionOnScreen + this.height - btnH - 22;
+        int gap = 12;
+        int halfW = (innerW - gap) / 2;
+        _openButton = new Rectangle(innerLeft, btnY, halfW, btnH);
+        _closeButton = new Rectangle(innerLeft + halfW + gap, btnY, halfW, btnH);
     }
 
     public override void gameWindowSizeChanged(Rectangle oldBounds, Rectangle newBounds)
@@ -134,6 +140,14 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
     public override void receiveKeyPress(Keys key)
     {
+        if (key == Keys.F5)
+        {
+            _reloadTheme();
+            RecalculateLayout();
+            Game1.playSound("coin");
+            return;
+        }
+
         if (key is Keys.Escape or Keys.B)
         {
             Game1.playSound("bigDeSelect");
@@ -150,87 +164,144 @@ public sealed class MorningBriefingMenu : IClickableMenu
     public override void draw(SpriteBatch b)
     {
         var font = Game1.smallFont;
-        var outer = new Rectangle(this.xPositionOnScreen, this.yPositionOnScreen, this.width, this.height);
+        var m = _theme.Metrics;
+        TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
 
-        // 复古手机窄外框
-        TextWrapHelper.DrawPixelBorderBox(b, outer, ShellColor, new Color(34, 24, 18), 3);
+        int innerW = this.width - 48;
 
-        // 顶部极窄状态栏 + 像素听筒点缀
-        b.Draw(Game1.staminaRect, new Rectangle(outer.X + outer.Width / 2 - 26, outer.Y + 8, 52, 4), new Color(110, 88, 72));
-        string header = $"晨间推送 · 第{_dayCtx.Year}年 {AdvisorRuleEngine.FormatSeasonZh(_dayCtx.Season)}{_dayCtx.DayOfMonth}日";
-        b.DrawString(font, header, new Vector2(outer.X + 16, outer.Y + 18), new Color(245, 226, 188));
+        // 预先动态计算内容总高度，让晨间卡片紧凑合身不留多余空白
+        var cards = new List<(CardLayoutResult layout, bool isAlert)>();
+        int headerLineH = CardLayoutEngine.ComputeLineHeight(m.HeaderScale, m.LineSpacing, Measure);
+        int subLineH = CardLayoutEngine.ComputeLineHeight(m.BodyScale, m.LineSpacing, Measure);
 
-        // 屏幕内区
-        var screen = new Rectangle(outer.X + 10, outer.Y + 46, outer.Width - 20, outer.Height - 56);
-        TextWrapHelper.DrawPixelBorderBox(b, screen, ScreenBg, BorderColor, 2);
-
-        int padX = screen.X + 14;
-        int contentW = screen.Width - 28;
-        int curY = screen.Y + 12;
-
-        // 1. 天气 & 运势条
-        string weatherLuck = $"天气：{AdvisorRuleEngine.FormatWeatherZh(_dayCtx)}   运势：{AdvisorRuleEngine.FormatLuckLabel(_dayCtx.DailyLuck)}";
+        string weatherLuck = $"天气：{AdvisorRuleEngine.FormatWeatherZh(_dayCtx)}  ｜  运势：{AdvisorRuleEngine.FormatLuckLabel(_dayCtx.DailyLuck)}";
         if (_dayCtx.IsFestivalToday)
-            weatherLuck += $"   节日：{_dayCtx.FestivalName}";
-        var wlLines = TextWrapHelper.WrapText(font, weatherLuck, contentW);
-        curY = TextWrapHelper.DrawWrappedLines(b, font, wlLines, padX, curY, TextDark) + 6;
+            weatherLuck += $"  ｜  {_dayCtx.FestivalName}";
+        var wlLines = CardLayoutEngine.WrapText(weatherLuck, m.BodyScale, innerW, Measure);
 
-        // 分割线
-        b.Draw(Game1.staminaRect, new Rectangle(padX, curY, contentW, 2), new Color(214, 192, 158));
-        curY += 10;
+        int cursorOffset = 22 + headerLineH + 4 + wlLines.Count * subLineH + 10;
 
-        // 2. 特殊节点 / 优先提示（最多 2 条，极简不刷屏）
-        var topTips = _tips.Take(2).ToList();
-        foreach (var tip in topTips)
+        foreach (var tip in _tips.Take(2))
         {
-            if (curY > _openButton.Y - 78)
-                break;
-
-            var cardLines = TextWrapHelper.WrapText(font, tip.Level1, contentW - 16);
-            int lineH = (int)Math.Ceiling(font.MeasureString("中").Y) + 2;
-            int cardH = 32 + cardLines.Count * lineH + 8;
-
-            var cardRect = new Rectangle(padX, curY, contentW, cardH);
-            TextWrapHelper.DrawPixelBorderBox(b, cardRect, CardBg, tip.IsSpecialAlert ? AccentAlert : BorderColor, 2);
-
-            Color tagColor = tip.IsSpecialAlert ? AccentAlert : AccentGreen;
-            TextWrapHelper.DrawTagPill(b, font, tip.Tag, padX + 8, curY + 6, tagColor, Color.White);
-            int tagW = (int)Math.Ceiling(font.MeasureString(tip.Tag).X) + 24;
-            b.DrawString(font, tip.Title, new Vector2(padX + 8 + tagW, curY + 8), TextDark);
-
-            TextWrapHelper.DrawWrappedLines(b, font, cardLines, padX + 8, curY + 34, TextDark);
-            curY += cardH + 8;
+            var spec = new CardSpec
+            {
+                HeaderTag = tip.Tag,
+                Title = tip.Title,
+                BodyBlocks = new List<TextBlockSpec>
+                {
+                    new() { Text = tip.Level1, Scale = m.BodyScale, ColorRole = "primary" }
+                }
+            };
+            var laid = CardLayoutEngine.LayoutCard(spec, 0, cursorOffset, innerW, m, Measure);
+            cards.Add((laid, tip.IsSpecialAlert));
+            cursorOffset += laid.CardBounds.Height + m.CardGap;
         }
 
-        // 3. 意向攻略 NPC 一行摘要
         var focusNpc = _npcs.FirstOrDefault(n => n.IsBirthdayToday)
             ?? _npcs.FirstOrDefault(n => n.IsTracked);
-        if (focusNpc is not null && curY < _openButton.Y - 46)
+        List<string>? npcLines = null;
+        int npcOffsetY = cursorOffset;
+        if (focusNpc is not null)
         {
-            string bdayTag = focusNpc.IsBirthdayToday ? "【今日生日】" : "";
+            string bdayTag = focusNpc.IsBirthdayToday ? "（今日生日）" : "";
             var bestGift = focusNpc.BackpackGifts.FirstOrDefault() ?? focusNpc.StorageGifts.FirstOrDefault();
             string giftText = bestGift is not null
                 ? $"可送：{bestGift.DisplayName}（{bestGift.SourceLabel}）"
-                : "背包/箱子暂无现成喜爱礼物";
-            string npcLine = $"关注人物 {focusNpc.DisplayName}{bdayTag}：{focusNpc.ScheduleSummaryLevel1}；{giftText}";
-            var npcLines = TextWrapHelper.WrapText(font, npcLine, contentW);
-            TextWrapHelper.DrawWrappedLines(b, font, npcLines.Take(2).ToList(), padX, curY, TextMuted);
+                : "暂无现成喜爱礼物";
+            string npcLine = $"关注 · {focusNpc.DisplayName}{bdayTag}：{focusNpc.CurrentLocationName}｜{giftText}";
+            npcLines = CardLayoutEngine.WrapText(npcLine, m.CaptionScale, innerW, Measure);
+            int npcLineH = CardLayoutEngine.ComputeLineHeight(m.CaptionScale, 4, Measure);
+            cursorOffset += npcLines.Count * npcLineH + 8;
         }
 
-        // 底部双按钮
-        DrawActionButton(b, font, _openButton, Game1.options.gamepadControls ? "[A] 打开掌中宝" : "打开掌中宝", _focusedButton == 0, AccentGreen);
-        DrawActionButton(b, font, _closeButton, Game1.options.gamepadControls ? "[B] 稍后再看" : "收起 (ESC)", _focusedButton == 1, new Color(132, 102, 78));
+        int desiredHeight = Math.Min(cursorOffset + 68, Game1.uiViewport.Height - 48);
+        if (this.height != desiredHeight)
+        {
+            this.height = desiredHeight;
+            this.yPositionOnScreen = Math.Max(24, (Game1.uiViewport.Height - this.height) / 2);
+            UpdateButtons();
+        }
+
+        var outer = new Rectangle(this.xPositionOnScreen, this.yPositionOnScreen, this.width, this.height);
+        TextWrapHelper.DrawStardewWoodFrame(b, outer);
+
+        int contentX = outer.X + 24;
+        int curY = outer.Y + 22;
+
+        // 1. 标题与日期
+        string title = $"晨间简报 · 第{_dayCtx.Year}年 {AdvisorRuleEngine.FormatSeasonZh(_dayCtx.Season)}{_dayCtx.DayOfMonth}日";
+        TextWrapHelper.DrawScaledText(b, font, title, new Vector2(contentX, curY), _theme.HeaderText, m.HeaderScale);
+        curY += headerLineH + 2;
+
+        // 2. 天气与运势
+        foreach (string line in wlLines)
+        {
+            TextWrapHelper.DrawScaledText(b, font, line, new Vector2(contentX, curY), _theme.TextMuted, m.BodyScale);
+            curY += subLineH;
+        }
+        b.Draw(Game1.staminaRect, new Rectangle(contentX, curY + 2, innerW, 2), _theme.CardDivider);
+        curY += 10;
+
+        // 3. 精简提示卡片（无生硬嵌套黑框）
+        foreach (var (laid, isAlert) in cards)
+        {
+            if (outer.Y + laid.CardBounds.Bottom > _openButton.Y - 8)
+                break;
+
+            var cardRect = new Rectangle(contentX, outer.Y + laid.CardBounds.Y, innerW, laid.CardBounds.Height);
+            TextWrapHelper.DrawSoftCard(b, cardRect, _theme.CardBg, isAlert ? _theme.AccentAlert : null, 2);
+
+            DrawOffsetBlock(b, font, laid.TitleBlock, contentX, outer.Y, isAlert ? _theme.AccentAlert : _theme.AccentGreen);
+            foreach (var body in laid.BodyBlocks)
+                DrawOffsetBlock(b, font, body, contentX, outer.Y, _theme.TextPrimary);
+        }
+
+        // 4. 意向人物摘要
+        if (npcLines is not null && outer.Y + npcOffsetY + 20 < _openButton.Y)
+        {
+            int npcY = outer.Y + npcOffsetY;
+            int npcLineH = CardLayoutEngine.ComputeLineHeight(m.CaptionScale, 4, Measure);
+            foreach (string line in npcLines)
+            {
+                if (npcY + npcLineH > _openButton.Y - 4)
+                    break;
+                TextWrapHelper.DrawScaledText(b, font, line, new Vector2(contentX, npcY), _theme.TextMuted, m.CaptionScale);
+                npcY += npcLineH;
+            }
+        }
+
+        // 5. 底部按钮
+        DrawActionButton(b, font, _openButton, Game1.options.gamepadControls ? "[A] 打开掌中宝" : "打开掌中宝", _focusedButton == 0, _theme.AccentGreen, m.BodyScale);
+        DrawActionButton(b, font, _closeButton, Game1.options.gamepadControls ? "[B] 收起" : "收起 (ESC)", _focusedButton == 1, _theme.TabInactiveBg, m.BodyScale, darkText: _focusedButton != 1);
 
         if (!Game1.options.hardwareCursor)
             this.drawMouse(b);
     }
 
-    private static void DrawActionButton(SpriteBatch b, SpriteFont font, Rectangle rect, string label, bool focused, Color bg)
+    private static void DrawOffsetBlock(SpriteBatch b, SpriteFont font, LaidOutTextBlock block, int offsetX, int offsetY, Color color)
     {
-        Color fill = focused ? bg : Color.Lerp(bg, Color.White, 0.28f);
-        Color border = focused ? new Color(255, 232, 128) : new Color(82, 58, 42);
-        TextWrapHelper.DrawPixelBorderBox(b, rect, fill, border, focused ? 3 : 2);
-        Vector2 size = font.MeasureString(label);
-        b.DrawString(font, label, new Vector2(rect.Center.X - size.X / 2f, rect.Center.Y - size.Y / 2f + 1), Color.White);
+        int curY = offsetY + block.Bounds.Y;
+        foreach (string line in block.Lines)
+        {
+            if (!string.IsNullOrEmpty(line))
+                TextWrapHelper.DrawScaledText(b, font, line, new Vector2(offsetX + block.Bounds.X, curY), color, block.Scale);
+            curY += block.LineHeight;
+        }
+    }
+
+    private void DrawActionButton(SpriteBatch b, SpriteFont font, Rectangle rect, string label, bool focused, Color bg, float scale, bool darkText = false)
+    {
+        Color fill = focused ? bg : Color.Lerp(bg, _theme.ScreenBg, 0.25f);
+        Color border = focused ? _theme.SelectedBorder : _theme.TabBorder;
+        TextWrapHelper.DrawSoftCard(b, rect, fill, border, focused ? 3 : 2);
+        var sz = TextWrapHelper.MeasureGameFont(font, label, scale);
+        Color txtColor = darkText ? _theme.TextPrimary : Color.White;
+        TextWrapHelper.DrawScaledText(
+            b,
+            font,
+            label,
+            new Vector2(rect.Center.X - sz.Width / 2f, rect.Center.Y - sz.Height / 2f),
+            txtColor,
+            scale);
     }
 }

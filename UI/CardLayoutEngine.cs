@@ -1,0 +1,229 @@
+using System.Text;
+
+namespace PelicanPocket.UI;
+
+public readonly record struct TextBoxMetrics(float Width, float Height);
+
+public readonly record struct LayoutRect(int X, int Y, int Width, int Height)
+{
+    public int Right => X + Width;
+    public int Bottom => Y + Height;
+}
+
+public sealed class TextBlockSpec
+{
+    public string Text { get; init; } = "";
+    public float Scale { get; init; } = 0.72f;
+    public string ColorRole { get; init; } = "primary";
+}
+
+public sealed class CardSpec
+{
+    public string HeaderTag { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string ActionButtonLabel { get; init; } = "";
+    public List<TextBlockSpec> BodyBlocks { get; init; } = new();
+    public string FooterCaption { get; init; } = "";
+}
+
+public sealed class LaidOutTextBlock
+{
+    public List<string> Lines { get; init; } = new();
+    public float Scale { get; init; }
+    public string ColorRole { get; init; } = "primary";
+    public int LineHeight { get; init; }
+    public LayoutRect Bounds { get; init; }
+}
+
+public sealed class CardLayoutResult
+{
+    public LayoutRect CardBounds { get; init; }
+    public LayoutRect? ActionButtonBounds { get; init; }
+    public LaidOutTextBlock TitleBlock { get; init; } = new();
+    public List<LaidOutTextBlock> BodyBlocks { get; init; } = new();
+    public LaidOutTextBlock? FooterBlock { get; init; }
+}
+
+/// <summary>
+/// 纯 C# 确定性卡片排版引擎：所有坐标、换行与高度全部基于实测文字尺寸计算，
+/// 从数学上杜绝中文超出边框或与标签/按钮重叠，并可被单元测试直接断言验证。
+/// </summary>
+public static class CardLayoutEngine
+{
+    public static List<string> WrapText(
+        string text,
+        float scale,
+        int maxWidth,
+        Func<string, float, TextBoxMetrics> measure)
+    {
+        var lines = new List<string>();
+        if (string.IsNullOrEmpty(text) || maxWidth <= 16)
+            return lines;
+
+        string[] paragraphs = text.Replace("\r\n", "\n").Split('\n');
+        foreach (string para in paragraphs)
+        {
+            if (para.Length == 0)
+            {
+                lines.Add("");
+                continue;
+            }
+
+            var current = new StringBuilder();
+            foreach (char ch in para)
+            {
+                string candidate = current.ToString() + ch;
+                if (current.Length > 0 && measure(candidate, scale).Width > maxWidth)
+                {
+                    lines.Add(current.ToString());
+                    current.Clear();
+                    if (!char.IsWhiteSpace(ch))
+                        current.Append(ch);
+                }
+                else
+                {
+                    current.Append(ch);
+                }
+            }
+
+            if (current.Length > 0)
+                lines.Add(current.ToString());
+        }
+
+        return lines;
+    }
+
+    public static CardLayoutResult LayoutCard(
+        CardSpec spec,
+        int cardX,
+        int cardY,
+        int cardWidth,
+        ThemeMetrics metrics,
+        Func<string, float, TextBoxMetrics> measure)
+    {
+        int padX = Math.Max(8, metrics.CardPaddingX);
+        int padY = Math.Max(8, metrics.CardPaddingY);
+        int innerX = cardX + padX;
+        int innerW = Math.Max(80, cardWidth - padX * 2);
+        int curY = cardY + padY;
+
+        // 1. 可选右侧动作按钮（如「锁定」「+关注」），预先留出水平空间避免与标题重叠
+        LayoutRect? actionBtnRect = null;
+        int titleMaxW = innerW;
+        if (!string.IsNullOrWhiteSpace(spec.ActionButtonLabel))
+        {
+            var btnTextSize = measure(spec.ActionButtonLabel, metrics.CaptionScale);
+            int btnW = (int)Math.Ceiling(btnTextSize.Width) + 18;
+            int btnH = (int)Math.Ceiling(btnTextSize.Height) + 8;
+            actionBtnRect = new LayoutRect(cardX + cardWidth - padX - btnW, curY - 1, btnW, btnH);
+            titleMaxW = Math.Max(60, innerW - btnW - 10);
+        }
+
+        // 2. 标题（带轻量前缀标，不用厚重绿色药丸）
+        string fullTitle = string.IsNullOrWhiteSpace(spec.HeaderTag)
+            ? spec.Title
+            : $"[{spec.HeaderTag}] {spec.Title}";
+        var titleLines = WrapText(fullTitle, metrics.TitleScale, titleMaxW, measure);
+        int titleLineH = ComputeLineHeight(metrics.TitleScale, metrics.LineSpacing, measure);
+        int titleBlockH = Math.Max(titleLines.Count, 1) * titleLineH;
+        int titleMaxLineW = MeasureMaxLineWidth(titleLines, metrics.TitleScale, measure);
+
+        var titleBlock = new LaidOutTextBlock
+        {
+            Lines = titleLines,
+            Scale = metrics.TitleScale,
+            ColorRole = "title",
+            LineHeight = titleLineH,
+            Bounds = new LayoutRect(innerX, curY, titleMaxLineW, titleBlockH)
+        };
+
+        int headerRowBottom = titleBlock.Bounds.Bottom;
+        if (actionBtnRect.HasValue)
+            headerRowBottom = Math.Max(headerRowBottom, actionBtnRect.Value.Bottom);
+
+        curY = headerRowBottom + metrics.BlockGap;
+
+        // 3. 正文块（L1 / L2 / L3 或库存/日程等）
+        var bodyResults = new List<LaidOutTextBlock>();
+        foreach (var block in spec.BodyBlocks)
+        {
+            if (string.IsNullOrWhiteSpace(block.Text))
+                continue;
+
+            var lines = WrapText(block.Text, block.Scale, innerW, measure);
+            if (lines.Count == 0)
+                continue;
+
+            int lineH = ComputeLineHeight(block.Scale, metrics.LineSpacing, measure);
+            int blockH = lines.Count * lineH;
+            int maxW = MeasureMaxLineWidth(lines, block.Scale, measure);
+
+            bodyResults.Add(new LaidOutTextBlock
+            {
+                Lines = lines,
+                Scale = block.Scale,
+                ColorRole = block.ColorRole,
+                LineHeight = lineH,
+                Bounds = new LayoutRect(innerX, curY, maxW, blockH)
+            });
+
+            curY += blockH + metrics.BlockGap;
+        }
+
+        // 4. 底部次要操作提示
+        LaidOutTextBlock? footerBlock = null;
+        if (!string.IsNullOrWhiteSpace(spec.FooterCaption))
+        {
+            var footerLines = WrapText(spec.FooterCaption, metrics.CaptionScale, innerW, measure);
+            int footerLineH = ComputeLineHeight(metrics.CaptionScale, Math.Max(3, metrics.LineSpacing - 2), measure);
+            int footerH = footerLines.Count * footerLineH;
+            int maxW = MeasureMaxLineWidth(footerLines, metrics.CaptionScale, measure);
+
+            footerBlock = new LaidOutTextBlock
+            {
+                Lines = footerLines,
+                Scale = metrics.CaptionScale,
+                ColorRole = "muted",
+                LineHeight = footerLineH,
+                Bounds = new LayoutRect(innerX, curY, maxW, footerH)
+            };
+
+            curY += footerH;
+        }
+        else if (bodyResults.Count > 0)
+        {
+            // 没有 footer 时收回最后一个多余的 blockGap
+            curY -= metrics.BlockGap;
+        }
+
+        int totalH = (curY - cardY) + padY;
+        return new CardLayoutResult
+        {
+            CardBounds = new LayoutRect(cardX, cardY, cardWidth, totalH),
+            ActionButtonBounds = actionBtnRect,
+            TitleBlock = titleBlock,
+            BodyBlocks = bodyResults,
+            FooterBlock = footerBlock
+        };
+    }
+
+    public static int ComputeLineHeight(float scale, int lineSpacing, Func<string, float, TextBoxMetrics> measure)
+    {
+        float glyphH = measure("中Ag", scale).Height;
+        return (int)Math.Ceiling(glyphH) + Math.Max(2, lineSpacing);
+    }
+
+    private static int MeasureMaxLineWidth(IReadOnlyList<string> lines, float scale, Func<string, float, TextBoxMetrics> measure)
+    {
+        float maxW = 0f;
+        foreach (string line in lines)
+        {
+            if (line.Length == 0)
+                continue;
+            float w = measure(line, scale).Width;
+            if (w > maxW)
+                maxW = w;
+        }
+        return (int)Math.Ceiling(maxW);
+    }
+}

@@ -12,8 +12,13 @@ public enum MorningPopupMode
 
 public sealed class ModConfig : IAiSettings
 {
-    /// <summary>同时支持键盘（F2）和手柄（LB + Y）掏出/收起小手机。</summary>
-    public KeybindList TogglePhoneKeys { get; set; } = KeybindList.Parse("F2, LeftShoulder + Y");
+    /// <summary>
+    /// 默认同时支持键盘（F2）、手柄单按右摇杆下压（RightStick）以及手柄组合键（LB + 手柄 Y）。
+    /// 注意：SMAPI 中手柄 Y 必须写 ControllerY，写 Y 会被解析成键盘 Y。
+    /// </summary>
+    public const string DefaultToggleKeybinds = "F2, RightStick, LeftShoulder + ControllerY";
+
+    public KeybindList TogglePhoneKeys { get; set; } = KeybindList.Parse(DefaultToggleKeybinds);
 
     /// <summary>是否在屏幕角落显示一个极简像素小手机图标（方便键鼠点击，可关闭）。</summary>
     public bool ShowCornerBadge { get; set; } = true;
