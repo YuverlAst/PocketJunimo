@@ -1,0 +1,16 @@
+{
+  "Name": "PelicanPocket",
+  "Author": "PelicanPocket",
+  "Version": "0.1.0",
+  "Description": "《星露谷物语》1.6 轻量化防剧透随身参谋：晨间简报、任务与库存渐进提示、意向 NPC 礼物匹配与可选多模型 AI 建议。",
+  "UniqueID": "PelicanPocket.Advisor",
+  "EntryDll": "PelicanPocket.dll",
+  "MinimumApiVersion": "4.0.0",
+  "UpdateKeys": [],
+  "Dependencies": [
+    {
+      "UniqueID": "spacechase0.GenericModConfigMenu",
+      "IsRequired": false
+    }
+  ]
+}

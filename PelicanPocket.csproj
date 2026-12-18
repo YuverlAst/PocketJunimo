@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>PelicanPocket</AssemblyName>
+    <RootNamespace>PelicanPocket</RootNamespace>
+    <Version>0.1.0</Version>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!-- 默认不自动覆盖用户 Mods 目录，进游戏实测时显式传 -p:EnableModDeploy=true -->
+    <EnableModDeploy Condition="'$(EnableModDeploy)' == ''">false</EnableModDeploy>
+    <EnableModZip Condition="'$(Configuration)' == 'Release'">true</EnableModZip>
+    <GamePath Condition="'$(GamePath)' == '' and Exists('D:\Steam\steamapps\common\Stardew Valley')">D:\Steam\steamapps\common\Stardew Valley</GamePath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Pathoschild.Stardew.ModBuildConfig" Version="4.4.0" />
+  </ItemGroup>
+
+</Project>
