@@ -1,7 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using PelicanPocket.Config;
 
 namespace PelicanPocket.AI;
 
@@ -36,7 +35,7 @@ public sealed class MultiModelAiClient : IDisposable
     }
 
     public async Task<AiResponseResult> AskAsync(
-        ModConfig config,
+        IAiSettings config,
         string systemPrompt,
         string userPrompt,
         CancellationToken cancellationToken = default)

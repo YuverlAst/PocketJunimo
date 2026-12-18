@@ -1,6 +1,26 @@
-using PelicanPocket.Config;
-
 namespace PelicanPocket.AI;
+
+public interface IAiSettings
+{
+    bool AiEnabled { get; }
+    string AiProvider { get; }
+    string AiApiKey { get; }
+    string AiBaseUrl { get; }
+    string AiModel { get; }
+    int AiMaxTokens { get; }
+    int AiTimeoutSeconds { get; }
+}
+
+public sealed class SimpleAiSettings : IAiSettings
+{
+    public bool AiEnabled { get; set; } = true;
+    public string AiProvider { get; set; } = "DeepSeek";
+    public string AiApiKey { get; set; } = "";
+    public string AiBaseUrl { get; set; } = "";
+    public string AiModel { get; set; } = "";
+    public int AiMaxTokens { get; set; } = 450;
+    public int AiTimeoutSeconds { get; set; } = 25;
+}
 
 public enum AiProtocol
 {
@@ -40,7 +60,7 @@ public static class AiProviderPresets
         ["CustomOpenAI"] = new("CustomOpenAI", AiProtocol.OpenAiCompatible, "https://api.openai.com/v1", "gpt-4o-mini", true)
     };
 
-    public static ResolvedAiEndpoint Resolve(ModConfig config)
+    public static ResolvedAiEndpoint Resolve(IAiSettings config)
     {
         string key = string.IsNullOrWhiteSpace(config.AiProvider) ? "DeepSeek" : config.AiProvider.Trim();
         if (!Specs.TryGetValue(key, out var spec))

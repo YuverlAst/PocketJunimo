@@ -1,3 +1,4 @@
+using PelicanPocket.AI;
 using StardewModdingAPI.Utilities;
 
 namespace PelicanPocket.Config;
@@ -9,7 +10,7 @@ public enum MorningPopupMode
     Disabled
 }
 
-public sealed class ModConfig
+public sealed class ModConfig : IAiSettings
 {
     /// <summary>同时支持键盘（F2）和手柄（LB + Y）掏出/收起小手机。</summary>
     public KeybindList TogglePhoneKeys { get; set; } = KeybindList.Parse("F2, LeftShoulder + Y");

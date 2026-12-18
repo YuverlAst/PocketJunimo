@@ -1,0 +1,223 @@
+using System.Net;
+using System.Text;
+using PelicanPocket.AI;
+using PelicanPocket.Config;
+using PelicanPocket.Core;
+using PelicanPocket.Knowledge;
+using Xunit;
+
+namespace PelicanPocket.Tests;
+
+public sealed class AdvisorCoreTests
+{
+    private static string GuideJsonPath =>
+        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "assets", "guide-1.6.zh.json"));
+
+    [Fact]
+    public void GuideRepository_LoadsVerified16GuideAndResolvesQualifiedIds()
+    {
+        var repo = GuideRepository.LoadFromFile(GuideJsonPath);
+
+        Assert.Equal("1.6.15", repo.Version);
+        Assert.True(repo.AllItems.Count >= 13);
+
+        var catfish = repo.FindItemGuide("(O)143");
+        Assert.NotNull(catfish);
+        Assert.Equal("鲶鱼", catfish!.NameZh);
+        Assert.False(string.IsNullOrWhiteSpace(catfish.Level1));
+        Assert.False(string.IsNullOrWhiteSpace(catfish.Level2));
+        Assert.False(string.IsNullOrWhiteSpace(catfish.Level3));
+
+        var walleyeByName = repo.FindItemGuide(null, "大眼鱼");
+        Assert.NotNull(walleyeByName);
+        Assert.Equal("140", walleyeByName!.ItemId);
+
+        Assert.NotNull(repo.GetDynamicEvent("GreenRainToday"));
+        Assert.NotNull(repo.GetDynamicEvent("BooksellerToday"));
+    }
+
+    [Fact]
+    public void RuleEngine_Spring12_CalculatesAffordableStrawberriesInLevel3()
+    {
+        var repo = GuideRepository.LoadFromFile(GuideJsonPath);
+        var engine = new AdvisorRuleEngine(repo);
+
+        var ctx = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "spring",
+            DayOfMonth = 12,
+            Money = 850,
+            DailyLuck = 0.01
+        };
+
+        var tips = engine.BuildDailyTips(ctx);
+        var sp11 = Assert.Single(tips, t => t.Id == "SP-11");
+
+        Assert.True(sp11.IsSpecialAlert);
+        Assert.Contains("最多可买 8 颗", sp11.Level3);
+        Assert.True(engine.HasSpecialAlert(tips, Array.Empty<NpcProfile>()));
+    }
+
+    [Fact]
+    public void RuleEngine_GreenRainDay_PrioritizesGreenRainAlert()
+    {
+        var repo = GuideRepository.LoadFromFile(GuideJsonPath);
+        var engine = new AdvisorRuleEngine(repo);
+
+        var ctx = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "summer",
+            DayOfMonth = 16,
+            IsRaining = true,
+            IsGreenRainToday = true
+        };
+
+        var tips = engine.BuildDailyTips(ctx);
+        Assert.Equal("SU-GR-DAY", tips[0].Id);
+        Assert.DoesNotContain(tips, t => t.Id == "RAIN-FISH");
+    }
+
+    [Fact]
+    public void RuleEngine_FallRainWithMissingWalleye_FlagsRainFishAlert()
+    {
+        var repo = GuideRepository.LoadFromFile(GuideJsonPath);
+        var engine = new AdvisorRuleEngine(repo);
+
+        var ctx = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "fall",
+            DayOfMonth = 10,
+            IsRaining = true,
+            MissingBundleItemIds = new HashSet<string> { "140" } // 大眼鱼
+        };
+
+        var tips = engine.BuildDailyTips(ctx);
+        var rainTip = Assert.Single(tips, t => t.Id == "RAIN-FISH");
+        Assert.True(rainTip.IsSpecialAlert);
+        Assert.Contains("大眼鱼", rainTip.Level3);
+    }
+
+    [Fact]
+    public void RuleEngine_WinterAndHighLuck_RecommendsMining()
+    {
+        var repo = GuideRepository.LoadFromFile(GuideJsonPath);
+        var engine = new AdvisorRuleEngine(repo);
+
+        var winterCtx = new DayContextSnapshot { Year = 1, Season = "winter", DayOfMonth = 3, DailyLuck = 0.05 };
+        var winterAct = engine.BuildActivityRecommendation(winterCtx);
+        Assert.Equal("ACT-WINTER", winterAct.Id);
+        Assert.Contains("下矿", winterAct.Title);
+
+        var luckyCtx = new DayContextSnapshot { Year = 1, Season = "spring", DayOfMonth = 9, DailyLuck = 0.09 };
+        var luckyAct = engine.BuildActivityRecommendation(luckyCtx);
+        Assert.Equal("ACT-LUCK-HIGH", luckyAct.Id);
+        Assert.Contains("大吉", luckyAct.Title);
+    }
+
+    [Fact]
+    public async Task MultiModelAiClient_SkipsNetworkWhenDisabledOrMissingKey()
+    {
+        int callCount = 0;
+        using var http = new HttpClient(new StubHandler(_ =>
+        {
+            callCount++;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }));
+        using var client = new MultiModelAiClient(http);
+
+        var missingKeyConfig = new SimpleAiSettings { AiEnabled = true, AiProvider = "DeepSeek", AiApiKey = "" };
+        var res1 = await client.AskAsync(missingKeyConfig, "sys", "usr");
+        Assert.False(res1.Success);
+        Assert.Contains("API Key", res1.Text);
+        Assert.Equal(0, callCount);
+
+        var disabledConfig = new SimpleAiSettings { AiEnabled = false, AiProvider = "DeepSeek", AiApiKey = "sk-test" };
+        var res2 = await client.AskAsync(disabledConfig, "sys", "usr");
+        Assert.False(res2.Success);
+        Assert.Equal(0, callCount);
+    }
+
+    [Theory]
+    [InlineData("DeepSeek", "{\"choices\":[{\"message\":{\"content\":\"建议先去河边钓鲶鱼。\"}}]}", "建议先去河边钓鲶鱼。")]
+    [InlineData("Gemini", "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"明天绿雨记得种树苗。\"}]}}]}", "明天绿雨记得种树苗。")]
+    [InlineData("Claude", "{\"content\":[{\"type\":\"text\",\"text\":\"优先把大眼鱼留给献祭。\"}]}", "优先把大眼鱼留给献祭。")]
+    public async Task MultiModelAiClient_SupportsOpenAiGeminiAndClaudeProtocols(
+        string provider,
+        string mockResponseJson,
+        string expectedText)
+    {
+        HttpRequestMessage? capturedRequest = null;
+        using var http = new HttpClient(new StubHandler(req =>
+        {
+            capturedRequest = req;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(mockResponseJson, Encoding.UTF8, "application/json")
+            };
+        }));
+        using var client = new MultiModelAiClient(http);
+
+        var cfg = new SimpleAiSettings
+        {
+            AiEnabled = true,
+            AiProvider = provider,
+            AiApiKey = "test-key-123"
+        };
+
+        var result = await client.AskAsync(cfg, PromptContextBuilder.SystemPrompt, "今天怎么安排？");
+
+        Assert.True(result.Success, result.Text);
+        Assert.Equal(expectedText, result.Text);
+        Assert.NotNull(capturedRequest);
+
+        if (provider == "Claude")
+            Assert.True(capturedRequest!.Headers.Contains("x-api-key"));
+        else if (provider == "Gemini")
+            Assert.Contains("generateContent?key=test-key-123", capturedRequest!.RequestUri!.ToString());
+        else
+            Assert.Equal("Bearer", capturedRequest!.Headers.Authorization?.Scheme);
+    }
+
+    [Fact]
+    public void PromptContextBuilder_CreatesCompactPromptContainingLiveContext()
+    {
+        var ctx = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "spring",
+            DayOfMonth = 12,
+            TimeOfDay = 930,
+            IsRaining = true,
+            Money = 1200,
+            CurrentLocationName = "鹈鹕镇广场"
+        };
+        var quests = new List<QuestAdvice>
+        {
+            new() { Title = "送鱼", IsPinned = true, TargetItemName = "鲶鱼", RequiredCount = 1, BackpackCount = 0, TargetNpcDisplayName = "威利" }
+        };
+        var npcs = new List<NpcProfile>
+        {
+            new() { DisplayName = "阿比盖尔", IsTracked = true, CurrentLocationName = "皮埃尔杂货店" }
+        };
+
+        string prompt = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.TodayRoute, ctx, Array.Empty<ProgressiveTip>(), quests, npcs);
+
+        Assert.Contains("春季12日", prompt);
+        Assert.Contains("鹈鹕镇广场", prompt);
+        Assert.Contains("[已锁定]送鱼", prompt);
+        Assert.Contains("阿比盖尔", prompt);
+        Assert.True(prompt.Length < 1000);
+    }
+
+    private sealed class StubHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
+        public StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) => _responder = responder;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(_responder(request));
+    }
+}

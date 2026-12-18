@@ -47,6 +47,7 @@ public sealed class ModEntry : Mod
 
         helper.Events.GameLoop.GameLaunched += OnGameLaunched;
         helper.Events.GameLoop.DayStarted += OnDayStarted;
+        helper.Events.GameLoop.ReturnedToTitle += OnReturnedToTitle;
         helper.Events.GameLoop.UpdateTicked += OnUpdateTicked;
         helper.Events.Input.ButtonsChanged += OnButtonsChanged;
         helper.Events.Input.ButtonPressed += OnButtonPressed;
@@ -89,6 +90,13 @@ public sealed class ModEntry : Mod
             _pendingMorningPopup = true;
             _morningDelayTicks = 25;
         }
+    }
+
+    private void OnReturnedToTitle(object? sender, ReturnedToTitleEventArgs e)
+    {
+        _pendingMorningPopup = false;
+        _morningDelayTicks = 0;
+        _hasSpecialAlertToday = false;
     }
 
     private void OnUpdateTicked(object? sender, UpdateTickedEventArgs e)
@@ -142,8 +150,8 @@ public sealed class ModEntry : Mod
         if (!Context.IsPlayerFree || Game1.activeClickableMenu is not null || Game1.eventUp)
             return;
 
-        int mx = Game1.getMouseX();
-        int my = Game1.getMouseY();
+        int mx = Game1.getMouseX(ui_scale: true);
+        int my = Game1.getMouseY(ui_scale: true);
         if (_cornerBadge.ContainsPoint(mx, my))
         {
             this.Helper.Input.Suppress(SButton.MouseLeft);

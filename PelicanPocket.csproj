@@ -8,6 +8,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
 
     <!-- 默认不自动覆盖用户 Mods 目录，进游戏实测时显式传 -p:EnableModDeploy=true -->
     <EnableModDeploy Condition="'$(EnableModDeploy)' == ''">false</EnableModDeploy>

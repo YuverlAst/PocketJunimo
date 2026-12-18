@@ -21,6 +21,8 @@
 - `docs/`：需求与架构决策文档、攻略核验草稿
 
 ## 常用命令（Windows PowerShell）
+- 运行单元测试（纯 C# 规则引擎、1.6 攻略库与多模型协议）：
+  `dotnet test tests\PelicanPocket.Tests\PelicanPocket.Tests.csproj`
 - 本地仅编译验证（默认不污染游戏 `Mods/` 目录）：
   `dotnet build`
 - 编译并自动部署到本机星露谷 `Mods/PelicanPocket`（进游戏测试时用）：

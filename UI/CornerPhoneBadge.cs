@@ -24,7 +24,7 @@ public sealed class CornerPhoneBadge
     {
         UpdateBounds();
         var rect = this.Bounds;
-        bool hovered = rect.Contains(Game1.getMouseX(), Game1.getMouseY());
+        bool hovered = rect.Contains(Game1.getMouseX(ui_scale: true), Game1.getMouseY(ui_scale: true));
 
         Color shell = hovered ? new Color(82, 60, 44) : new Color(56, 42, 34);
         Color screen = hovered ? new Color(255, 245, 214) : new Color(242, 226, 192);

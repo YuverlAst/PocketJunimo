@@ -61,6 +61,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
     private string _aiResponseText = "按下方任意场景按钮，将发送精简存档摘要向所选模型请求克制建议（平时零消耗）。";
 
     private static readonly string[] TabLabels = { "今日", "任务", "人物", "参谋" };
+    private static readonly RasterizerState ScissorRasterizer = new() { ScissorTestEnable = true };
     private static readonly Color ShellColor = new(56, 42, 34);
     private static readonly Color ScreenBg = new(249, 238, 214);
     private static readonly Color CardBg = new(242, 228, 198);
@@ -398,21 +399,14 @@ public sealed class PocketPhoneMenu : IClickableMenu
     private int DrawActiveTabContentWithScissor(SpriteBatch b, SpriteFont font)
     {
         Rectangle prevScissor = b.GraphicsDevice.ScissorRectangle;
-        b.End();
-
-        var rasterizer = new RasterizerState { ScissorTestEnable = true };
         var innerClip = new Rectangle(_viewportRect.X + 4, _viewportRect.Y + 4, _viewportRect.Width - 10, _viewportRect.Height - 8);
-        // 转换 UI 缩放后的裁剪框
-        float uiScale = Game1.options.uiScale;
-        var scaledClip = new Rectangle(
-            (int)(innerClip.X * uiScale),
-            (int)(innerClip.Y * uiScale),
-            (int)(innerClip.Width * uiScale),
-            (int)(innerClip.Height * uiScale));
-        scaledClip = Rectangle.Intersect(scaledClip, b.GraphicsDevice.Viewport.Bounds);
+        var clipRect = Rectangle.Intersect(innerClip, b.GraphicsDevice.Viewport.Bounds);
+        if (clipRect.Width <= 0 || clipRect.Height <= 0)
+            return 0;
 
-        b.GraphicsDevice.ScissorRectangle = scaledClip;
-        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, rasterizer);
+        b.End();
+        b.GraphicsDevice.ScissorRectangle = clipRect;
+        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, ScissorRasterizer);
 
         int startX = _viewportRect.X + 12;
         int contentW = _viewportRect.Width - 30;
