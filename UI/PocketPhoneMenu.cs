@@ -67,8 +67,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
     private readonly object _aiLock = new();
     private bool _aiLoading;
-    private string _aiStatusHeader = "";
-    private string _aiResponseText = "选择下方任一场景，按需发送精简存档摘要获取克制建议（未点击时零消耗）。";
+    private string _aiResponseText = "选一个你想问的方向，参谋会结合眼下农场情况给几句简短建议。";
 
     private static readonly string[] TabLabels = { "今日", "任务", "人物", "参谋" };
     private static readonly RasterizerState ScissorRasterizer = new() { ScissorTestEnable = true };
@@ -93,9 +92,6 @@ public sealed class PocketPhoneMenu : IClickableMenu
         _tips = snap.tips;
         _quests = snap.quests;
         _npcs = snap.npcs;
-
-        var ep = AiProviderPresets.Resolve(_config);
-        _aiStatusHeader = $"当前模型：{ep.ProviderName} / {ep.Model}";
 
         RecalculateLayout();
     }
@@ -367,7 +363,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
             if (_aiLoading)
                 return;
             _aiLoading = true;
-            _aiResponseText = "正在向参谋模型请求建议，请稍候…";
+            _aiResponseText = "正在翻看农场近况，稍候片刻…";
         }
 
         Game1.playSound("smallSelect");
@@ -381,7 +377,6 @@ public sealed class PocketPhoneMenu : IClickableMenu
             lock (_aiLock)
             {
                 _aiLoading = false;
-                _aiStatusHeader = $"当前模型：{result.EndpointSummary}";
                 _aiResponseText = result.Text;
             }
         });
@@ -818,24 +813,13 @@ public sealed class PocketPhoneMenu : IClickableMenu
         var m = _theme.Metrics;
         TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
 
-        string statusHeader;
         string responseText;
         bool isLoading;
         lock (_aiLock)
         {
-            statusHeader = _aiStatusHeader;
             responseText = _aiResponseText;
             isLoading = _aiLoading;
         }
-
-        var infoLines = CardLayoutEngine.WrapText($"{statusHeader}（GMCM 可切换多模型）", m.CaptionScale, w - 8, Measure);
-        int infoLh = CardLayoutEngine.ComputeLineHeight(m.CaptionScale, 4, Measure);
-        foreach (string line in infoLines)
-        {
-            TextWrapHelper.DrawScaledText(b, font, line, new Vector2(x + 4, y), _theme.TextMuted, m.CaptionScale);
-            y += infoLh;
-        }
-        y += 6;
 
         var presets = new (AiPromptPreset preset, string title, string desc)[]
         {
@@ -849,7 +833,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
             bool selected = _cards.Count == _selectedIndex;
             var spec = new CardSpec
             {
-                Title = isLoading ? $"请求中 · {title}" : $"> {title}",
+                Title = isLoading ? $"思索中 · {title}" : $"> {title}",
                 BodyBlocks = new List<TextBlockSpec>
                 {
                     new() { Text = desc, Scale = m.CaptionScale, ColorRole = "muted" }
@@ -873,7 +857,6 @@ public sealed class PocketPhoneMenu : IClickableMenu
         // 回复展示卡
         var replySpec = new CardSpec
         {
-            HeaderTag = "回复",
             Title = "参谋建议",
             BodyBlocks = new List<TextBlockSpec>
             {
