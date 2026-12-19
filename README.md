@@ -105,7 +105,7 @@
 1. 前往 **[Releases 页面](https://github.com/YuverlAst/PocketJunimo/releases/latest)** 下载 `PocketJunimo-v1.0.0-Win.zip` 并**完整解压**。
 2. 双击解压目录里的 **`一键安装与配置.bat`**。
 3. 输入 **`1`** 回车，向导会自动识别 Steam 星露谷目录、检测 SMAPI / GMCM、完成部署，并在升级时**自动保留你原有的 `config.json`**。
-4. 如需手动指定 GOG / Xbox / 非默认目录，输入 **`2`** 选择**自定义安装**。
+4. 如需手动指定 GOG / Xbox / 非默认目录，输入 **`2`** 选择**自定义安装**；如需干净卸载，双击脚本输入 **`6`** 即可（可选备份配置，绝不影响存档或其他 Mod）。
 
 ### 方法 B：传统手动安装（老玩家）
 

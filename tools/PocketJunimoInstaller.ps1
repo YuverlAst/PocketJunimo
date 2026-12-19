@@ -558,6 +558,72 @@ function Invoke-UiQuickConfig([string]$gameDir) {
     Write-Ok "外观与交互配置已保存！进游戏立即生效（如已安装 GMCM 也可随时在游戏里切换）。"
 }
 
+function Invoke-UninstallMod([string]$gameDir) {
+    if ([string]::IsNullOrWhiteSpace($gameDir) -or -not (Test-Path $gameDir)) {
+        Write-Err "游戏目录不存在：$gameDir"
+        return
+    }
+
+    $modsDir   = Join-Path $gameDir "Mods"
+    $targetDir = Join-Path $modsDir "PocketJunimo"
+    $legacyDir = Join-Path $modsDir "PelicanPocket"
+    $hasNew    = Test-Path $targetDir
+    $hasLegacy = Test-Path $legacyDir
+
+    if (-not $hasNew -and -not $hasLegacy) {
+        Write-Info "当前游戏目录下未安装 PocketJunimo，无需卸载。"
+        return
+    }
+
+    Write-Host ""
+    Write-Host "---------------- 卸载随身祝尼魔 (PocketJunimo) ----------------" -ForegroundColor Cyan
+    if ($hasNew)    { Write-Info "将移除目录：$targetDir" }
+    if ($hasLegacy) { Write-Info "同时发现旧版残留：$legacyDir" }
+    Write-Info "说明：仅删除本 Mod 文件夹，绝不影响你的游戏存档、SMAPI 或其他 Mod。"
+    Write-Host ""
+
+    $confirm = Read-Host "  确认卸载吗？(Y/N，默认 N)"
+    if ($confirm -notmatch "^[yY]") {
+        Write-Info "已取消卸载。"
+        return
+    }
+
+    if (Test-GameRunning) {
+        Write-Warn "检测到《星露谷物语》正在运行，请先退出游戏再按回车继续（输入 Q 取消）。"
+        $ans = Read-Host "  确认已退出游戏后按回车继续"
+        if ($ans -match "^[qQ]" -or (Test-GameRunning)) {
+            Write-Err "游戏仍在运行，已取消卸载。"
+            return
+        }
+    }
+
+    $cfgToBackup = if (Test-Path (Join-Path $targetDir "config.json")) {
+        Join-Path $targetDir "config.json"
+    } elseif (Test-Path (Join-Path $legacyDir "config.json")) {
+        Join-Path $legacyDir "config.json"
+    } else { "" }
+
+    if ($cfgToBackup) {
+        $backupAns = Read-Host "  是否先将你的 config.json（含 API Key 与关注人物）备份到桌面？(Y/N，默认 N)"
+        if ($backupAns -match "^[yY]") {
+            $desktop = [Environment]::GetFolderPath("Desktop")
+            $backupDst = Join-Path $desktop "PocketJunimo-config-backup.json"
+            Copy-Item -Path $cfgToBackup -Destination $backupDst -Force
+            Write-Ok "已备份配置到：$backupDst"
+        }
+    }
+
+    if ($hasNew) {
+        Remove-Item -Path $targetDir -Recurse -Force
+        Write-Ok "已干净移除：$targetDir"
+    }
+    if ($hasLegacy) {
+        Remove-Item -Path $legacyDir -Recurse -Force
+        Write-Ok "已一并清理旧版目录：$legacyDir"
+    }
+    Write-Ok "卸载完成！感谢使用随身祝尼魔。"
+}
+
 function Show-EnvironmentStatus([string]$gameDir) {
     Write-Host ""
     Write-Host "---------------- 环境与安装状态自检 ----------------" -ForegroundColor Cyan
@@ -618,6 +684,7 @@ while ($true) {
     Write-Host "  [3] 配置 AI 深度参谋 + 一键测试连接"
     Write-Host "  [4] 快速自定义外观（主题配色 / 左右停靠 / 字号 / 晨间推送）"
     Write-Host "  [5] 查看当前环境与配置自检"
+    Write-Host "  [6] 卸载随身祝尼魔（干净移除，可选备份配置）" -ForegroundColor DarkYellow
     Write-Host "  [0] 退出"
     Write-Host ""
 
@@ -658,12 +725,16 @@ while ($true) {
         "5" {
             Show-EnvironmentStatus $detectedGameDir
         }
+        "6" {
+            if (-not $detectedGameDir) { $detectedGameDir = Select-CustomGameDir }
+            if ($detectedGameDir) { Invoke-UninstallMod $detectedGameDir }
+        }
         "0" {
             Write-Host "  祝你在鹈鹕镇玩得开心！" -ForegroundColor Green
             break
         }
         default {
-            Write-Warn "无效选项，请输入 0~5。"
+            Write-Warn "无效选项，请输入 0~6。"
         }
     }
     if ($op -eq "0") { break }
