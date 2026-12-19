@@ -91,6 +91,10 @@ public sealed class GiftMatchItem
     public bool IsLoved { get; set; }
     public string SourceLabel { get; set; } = "";
     public int Count { get; set; }
+    /// <summary>惜售/冲突提醒（如：献祭缺 / 未捐博物馆 / 技能书 / 任务用 / 稀有贵重 / 贵重独苗）。为空表示可放心日常送。</summary>
+    public string CautionReason { get; set; } = "";
+
+    public bool IsCautioned => !string.IsNullOrEmpty(CautionReason);
 }
 
 public sealed class NpcProfile
@@ -100,7 +104,11 @@ public sealed class NpcProfile
     public bool IsTracked { get; set; }
     public int FriendshipHearts { get; set; }
     public bool IsBirthdayToday { get; set; }
+    /// <summary>距下次生日天数（0=今日生日，1~7=近期生日，-1=未设置或无需关注）。</summary>
+    public int DaysUntilBirthday { get; set; } = -1;
     public bool CanGiftToday { get; set; } = true;
+    /// <summary>本周已送礼次数（0~2，每周日重置）。</summary>
+    public int GiftsThisWeek { get; set; }
     public string CurrentLocationInternalName { get; set; } = "";
     public string CurrentLocationName { get; set; } = "";
     public string NextScheduleWindow { get; set; } = "";
@@ -113,4 +121,7 @@ public sealed class NpcProfile
 
     public bool HasOwnedLovedGift =>
         BackpackGifts.Any(g => g.IsLoved) || StorageGifts.Any(g => g.IsLoved);
+
+    public bool HasSafeOwnedGift =>
+        BackpackGifts.Any(g => !g.IsCautioned) || StorageGifts.Any(g => !g.IsCautioned);
 }

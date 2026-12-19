@@ -367,10 +367,12 @@ public sealed class MorningBriefingMenu : IClickableMenu
         if (focusNpc is not null)
         {
             string bdayTag = focusNpc.IsBirthdayToday ? "（今日生日）" : "";
-            var bestGift = focusNpc.BackpackGifts.FirstOrDefault() ?? focusNpc.StorageGifts.FirstOrDefault();
+            var bestGift = AdvisorRuleEngine.PickPreferredGift(focusNpc, out var cautionedGift);
             string giftText = bestGift is not null
                 ? $"可送：{bestGift.DisplayName}（{bestGift.SourceLabel}）"
-                : "暂无现成喜爱礼物";
+                : (cautionedGift is not null
+                    ? $"仅有慎送：{cautionedGift.DisplayName}（{cautionedGift.CautionReason}·{cautionedGift.SourceLabel}）"
+                    : "暂无现成喜爱礼物");
             string switchHint = _focusNpcs.Count > 1
                 ? (Game1.options.gamepadControls
                     ? $"({_focusNpcIndex + 1}/{_focusNpcs.Count} LB/RB切)"

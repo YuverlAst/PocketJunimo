@@ -233,7 +233,11 @@ public sealed class GameStateReader
             .ToList();
     }
 
-    public List<NpcProfile> BuildNpcProfiles(ModConfig config, List<OwnedItemRecord> ownedItems)
+    public List<NpcProfile> BuildNpcProfiles(
+        ModConfig config,
+        List<OwnedItemRecord> ownedItems,
+        DayContextSnapshot? dayCtx = null,
+        IReadOnlyList<QuestAdvice>? activeQuests = null)
     {
         var profiles = new List<NpcProfile>();
 
@@ -252,6 +256,62 @@ public sealed class GameStateReader
             })
             .ToList();
 
+        // 统计每件物品在全图（背包+全图箱子）的总存货，用于「贵重独苗」判定
+        var totalOwnedByBareId = ownedItems
+            .GroupBy(r => r.BareItemId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Stack), StringComparer.OrdinalIgnoreCase);
+
+        var missingBundleIds = dayCtx?.MissingBundleItemIds ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var activeQuestItemIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (activeQuests is not null)
+        {
+            foreach (var q in activeQuests)
+            {
+                if (!string.IsNullOrWhiteSpace(q.TargetItemId))
+                    activeQuestItemIds.Add(q.TargetItemId);
+            }
+        }
+
+        var museum = Game1.getLocationFromName("ArchaeologyHouse") as LibraryMuseum;
+        var cautionCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rec in groupedOwned)
+        {
+            if (cautionCache.ContainsKey(rec.QualifiedItemId))
+                continue;
+
+            int totalOwned = totalOwnedByBareId.TryGetValue(rec.BareItemId, out int total) ? total : rec.Stack;
+            int basePrice = rec.Item is StardewValley.Object obj ? obj.Price : 0;
+            bool isBook = rec.Item.HasContextTag("book_item")
+                || rec.Item.Category == StardewValley.Object.booksCategory
+                || rec.BareItemId.StartsWith("Book_", StringComparison.OrdinalIgnoreCase)
+                || rec.BareItemId.StartsWith("SkillBook_", StringComparison.OrdinalIgnoreCase);
+
+            bool neededForMuseum = false;
+            if (museum is not null)
+            {
+                try
+                {
+                    neededForMuseum = museum.isItemSuitableForDonation(rec.Item);
+                }
+                catch
+                {
+                    neededForMuseum = false;
+                }
+            }
+
+            cautionCache[rec.QualifiedItemId] = AdvisorRuleEngine.EvaluateGiftCaution(
+                rec.BareItemId,
+                totalOwned,
+                basePrice,
+                isBook,
+                missingBundleIds.Contains(rec.BareItemId),
+                neededForMuseum,
+                activeQuestItemIds.Contains(rec.BareItemId));
+        }
+
+        string curSeason = dayCtx?.Season ?? Game1.currentSeason ?? "spring";
+        int curDay = dayCtx?.DayOfMonth ?? Game1.dayOfMonth;
+
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Utility.ForEachCharacter(npc =>
         {
@@ -264,9 +324,14 @@ public sealed class GameStateReader
             bool isTracked = config.IsNpcTracked(npc.Name);
             int hearts = Game1.player.getFriendshipHeartLevelForNPC(npc.Name);
             bool isBirthday = npc.isBirthday();
+            int daysUntilBirthday = isBirthday
+                ? 0
+                : AdvisorRuleEngine.CalculateDaysUntilBirthday(curSeason, curDay, npc.Birthday_Season, npc.Birthday_Day);
             bool canGiftToday = true;
+            int giftsThisWeek = 0;
             if (Game1.player.friendshipData.TryGetValue(npc.Name, out Friendship? fs) && fs is not null)
             {
+                giftsThisWeek = fs.GiftsThisWeek;
                 canGiftToday = fs.GiftsToday == 0 && (isBirthday || fs.GiftsThisWeek < 2);
             }
             var (schedL1, schedL2) = BuildNpcScheduleInfo(npc);
@@ -279,7 +344,9 @@ public sealed class GameStateReader
                 IsTracked = isTracked,
                 FriendshipHearts = hearts,
                 IsBirthdayToday = isBirthday,
+                DaysUntilBirthday = daysUntilBirthday,
                 CanGiftToday = canGiftToday,
+                GiftsThisWeek = giftsThisWeek,
                 CurrentLocationInternalName = npc.currentLocation?.Name ?? "",
                 CurrentLocationName = LocationNameMapper.GetReadableName(npc.currentLocation?.Name, npc.currentLocation),
                 NextScheduleWindow = nextWindow,
@@ -288,7 +355,7 @@ public sealed class GameStateReader
             };
 
             // 仅对已关注或今日生日或前排高频 NPC 做完整礼物扫描（也很快，但在关注时优先呈现）
-            PopulateNpcGifts(profile, npc, groupedOwned);
+            PopulateNpcGifts(profile, npc, groupedOwned, cautionCache);
             profiles.Add(profile);
             return true;
         });
@@ -384,7 +451,11 @@ public sealed class GameStateReader
         return upcoming.Count > 0 ? string.Join(" -> ", upcoming) : "今日后续无移动";
     }
 
-    private static void PopulateNpcGifts(NpcProfile profile, NPC npc, List<OwnedItemRecord> groupedOwned)
+    private static void PopulateNpcGifts(
+        NpcProfile profile,
+        NPC npc,
+        List<OwnedItemRecord> groupedOwned,
+        Dictionary<string, string> cautionCache)
     {
         var ownedBareIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -407,13 +478,15 @@ public sealed class GameStateReader
             if (taste != NPC.gift_taste_love && taste != NPC.gift_taste_like)
                 continue;
 
+            string caution = cautionCache.TryGetValue(rec.QualifiedItemId, out string? c) ? c : "";
             var match = new GiftMatchItem
             {
                 ItemId = rec.BareItemId,
                 DisplayName = rec.DisplayName,
                 IsLoved = taste == NPC.gift_taste_love,
                 SourceLabel = rec.ContainerLabel,
-                Count = rec.Stack
+                Count = rec.Stack,
+                CautionReason = caution
             };
 
             if (rec.IsInBackpack)
@@ -422,14 +495,17 @@ public sealed class GameStateReader
                 profile.StorageGifts.Add(match);
         }
 
+        // 无冲突日常礼物优先，再按最爱与名称排序，防止技能书/献祭物排在最前面误导玩家
         profile.BackpackGifts = profile.BackpackGifts
-            .OrderByDescending(g => g.IsLoved)
+            .OrderBy(g => g.IsCautioned)
+            .ThenByDescending(g => g.IsLoved)
             .ThenBy(g => g.DisplayName, StringComparer.CurrentCulture)
             .Take(8)
             .ToList();
 
         profile.StorageGifts = profile.StorageGifts
-            .OrderByDescending(g => g.IsLoved)
+            .OrderBy(g => g.IsCautioned)
+            .ThenByDescending(g => g.IsLoved)
             .ThenBy(g => g.DisplayName, StringComparer.CurrentCulture)
             .Take(10)
             .ToList();

@@ -1036,6 +1036,12 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
     private static string FormatGiftMatch(GiftMatchItem item)
     {
-        return item.IsLoved ? $"{item.DisplayName}(最爱)" : item.DisplayName;
+        if (item.IsLoved && item.IsCautioned)
+            return $"{item.DisplayName}(最爱·{item.CautionReason})";
+        if (item.IsLoved)
+            return $"{item.DisplayName}(最爱)";
+        if (item.IsCautioned)
+            return $"{item.DisplayName}({item.CautionReason})";
+        return item.DisplayName;
     }
 }

@@ -402,9 +402,122 @@ public sealed class AdvisorCoreTests
         Assert.DoesNotContain("已送完NPC", prompt);
         Assert.Contains("共5人", prompt);
         Assert.Contains("塞巴斯蒂安(今日生日)", prompt);
-        Assert.Contains("伐木秘事(农舍箱子)", prompt);
-        Assert.Contains("沙拉(背包)", prompt);
-        Assert.Contains("串在同一步顺路送完", prompt);
+        Assert.Contains("伐木秘事(最爱,农舍箱子)", prompt);
+        Assert.Contains("沙拉(最爱,背包)", prompt);
+        Assert.Contains("串送同方向", prompt);
+    }
+
+    [Fact]
+    public void EvaluateGiftCaution_FlagsBundleMuseumBooksQuestsRareAndUniqueValuables()
+    {
+        Assert.Equal("献祭缺", AdvisorRuleEngine.EvaluateGiftCaution("140", 3, 105, false, neededForBundle: true, neededForMuseum: false, neededForActiveQuest: false));
+        Assert.Equal("未捐博物馆", AdvisorRuleEngine.EvaluateGiftCaution("82", 1, 50, false, neededForBundle: false, neededForMuseum: true, neededForActiveQuest: false));
+        Assert.Equal("技能书", AdvisorRuleEngine.EvaluateGiftCaution("SkillBook_2", 1, 250, isBook: true, neededForBundle: false, neededForMuseum: false, neededForActiveQuest: false));
+        Assert.Equal("任务用", AdvisorRuleEngine.EvaluateGiftCaution("143", 2, 200, false, neededForBundle: false, neededForMuseum: false, neededForActiveQuest: true));
+        Assert.Equal("稀有贵重", AdvisorRuleEngine.EvaluateGiftCaution("74", 5, 2000, false, neededForBundle: false, neededForMuseum: false, neededForActiveQuest: false));
+        Assert.Equal("贵重独苗", AdvisorRuleEngine.EvaluateGiftCaution("72", totalOwnedAcrossAllContainers: 1, baseSellPrice: 750, false, false, false, false));
+        // 同款高价物品库存 >= 2 且无其他冲突时，可放心日常送
+        Assert.Equal("", AdvisorRuleEngine.EvaluateGiftCaution("72", totalOwnedAcrossAllContainers: 2, baseSellPrice: 750, false, false, false, false));
+        Assert.Equal("", AdvisorRuleEngine.EvaluateGiftCaution("66", totalOwnedAcrossAllContainers: 1, baseSellPrice: 100, false, false, false, false));
+    }
+
+    [Fact]
+    public void DayOfWeekAndBirthdayCalculation_HandlesCrossSeasonAndYearWrap()
+    {
+        Assert.Equal("周一", AdvisorRuleEngine.FormatDayOfWeekZh(1));
+        Assert.Equal("周六", AdvisorRuleEngine.FormatDayOfWeekZh(6));
+        Assert.Equal("周日", AdvisorRuleEngine.FormatDayOfWeekZh(7));
+        Assert.Equal("周六", AdvisorRuleEngine.FormatDayOfWeekZh(13));
+
+        Assert.Equal(0, AdvisorRuleEngine.CalculateDaysUntilBirthday("summer", 10, "summer", 10));
+        Assert.Equal(4, AdvisorRuleEngine.CalculateDaysUntilBirthday("spring", 26, "summer", 2));
+        Assert.Equal(4, AdvisorRuleEngine.CalculateDaysUntilBirthday("winter", 26, "spring", 2));
+    }
+
+    [Fact]
+    public void PromptContextBuilder_AppliesLongTermGiftCautionWeeklyQuotaAndUpcomingBirthdays()
+    {
+        var ctx = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "summer",
+            DayOfMonth = 6, // 周六，明日周日重置送礼
+            TimeOfDay = 630,
+            CurrentLocationInternalName = "Farm",
+            CurrentLocationName = "农场",
+            Money = 1500
+        };
+
+        var penny = new NpcProfile
+        {
+            DisplayName = "潘妮",
+            IsTracked = true,
+            CanGiftToday = true,
+            GiftsThisWeek = 1,
+            DaysUntilBirthday = 3,
+            FriendshipHearts = 3,
+            CurrentLocationInternalName = "Trailer",
+            CurrentLocationName = "潘姆与潘妮家",
+            StorageGifts = new List<GiftMatchItem>
+            {
+                new() { DisplayName = "伐木秘事", IsLoved = true, SourceLabel = "农舍箱子", CautionReason = "技能书" },
+                new() { DisplayName = "地晶", IsLoved = false, SourceLabel = "农舍箱子#2", CautionReason = "" }
+            }
+        };
+
+        string routePrompt = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.TodayRoute, ctx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), new[] { penny });
+        Assert.Contains("夏季6日(周六)", routePrompt);
+        Assert.Contains("本周1/2", routePrompt);
+        Assert.Contains("3天后生日", routePrompt);
+        Assert.Contains("地晶(农舍箱子#2)", routePrompt);
+        Assert.Contains("[慎送:伐木秘事-技能书]", routePrompt);
+        Assert.True(routePrompt.Length < 1100);
+
+        string missPrompt = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.PriorityAndBundle, ctx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), new[] { penny });
+        Assert.Contains("【近期关注生日】潘妮(3天后)", missPrompt);
+        Assert.Contains("【明日周日重置送礼】本周未满：潘妮(1/2)", missPrompt);
+
+        // 生日当天即使本周已送满2次，仍标注“生日可加送”且在防错过中提醒今日生日
+        var bdayNpc = new NpcProfile
+        {
+            DisplayName = "海莉",
+            IsTracked = true,
+            IsBirthdayToday = true,
+            DaysUntilBirthday = 0,
+            GiftsThisWeek = 2,
+            CanGiftToday = true,
+            CurrentLocationInternalName = "Town",
+            CurrentLocationName = "鹈鹕镇广场"
+        };
+        string bdayRoute = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.TodayRoute, ctx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), new[] { bdayNpc });
+        Assert.Contains("海莉(今日生日)(生日可加送)", bdayRoute);
+        Assert.DoesNotContain("本周2/2", bdayRoute);
+        string bdayMiss = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.PriorityAndBundle, ctx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), new[] { bdayNpc });
+        Assert.Contains("海莉(今日生日)", bdayMiss);
+
+        // 6 人最坏场景（全带日程 + 慎送提醒）Prompt 长度仍保持克制
+        var sixNpcs = Enumerable.Range(1, 6).Select(i => new NpcProfile
+        {
+            DisplayName = $"村民{i}",
+            IsTracked = true,
+            CanGiftToday = true,
+            GiftsThisWeek = 1,
+            DaysUntilBirthday = i,
+            CurrentLocationInternalName = "Town",
+            CurrentLocationName = "鹈鹕镇广场",
+            NextScheduleWindow = "12:00去餐吧",
+            StorageGifts = new List<GiftMatchItem>
+            {
+                new() { DisplayName = "地晶", IsLoved = false, SourceLabel = "农舍箱子" },
+                new() { DisplayName = "伐木秘事", IsLoved = true, SourceLabel = "农舍箱子", CautionReason = "技能书" }
+            }
+        }).ToList();
+        string sixPrompt = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.TodayRoute, ctx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), sixNpcs);
+        Assert.True(sixPrompt.Length < 1100, $"6人最坏场景Prompt过长：{sixPrompt.Length}字");
+
+        string tradePrompt = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.DecisionTradeoff, ctx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), new[] { penny });
+        Assert.Contains("3心,本周1/2", tradePrompt);
+        Assert.Contains("[慎送:伐木秘事-技能书]", tradePrompt);
     }
 
     private sealed class StubHandler : HttpMessageHandler

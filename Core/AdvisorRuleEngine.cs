@@ -275,6 +275,113 @@ public sealed class AdvisorRuleEngine
         return $"{hour:00}:{minute:00}";
     }
 
+    /// <summary>星露谷固定历法：每月1日为周一，每逢周日重置每周2次送礼额度。</summary>
+    public static string FormatDayOfWeekZh(int dayOfMonth) => (dayOfMonth % 7) switch
+    {
+        1 => "周一",
+        2 => "周二",
+        3 => "周三",
+        4 => "周四",
+        5 => "周五",
+        6 => "周六",
+        _ => "周日"
+    };
+
+    private static readonly HashSet<string> RarePreciousItemIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "74",   // 五彩碎片
+        "797",  // 珍珠
+        "373",  // 黄金南瓜
+        "279",  // 魔法糖冰棍
+        "434",  // 星之果实
+        "107",  // 恐龙蛋
+        "114",  // 远古种子(古物)
+        "499",  // 远古种子(种子)
+        "896",  // 银河之魂
+        "852"   // 龙牙
+    };
+
+    /// <summary>
+    /// 评估物品作为普通日常礼物的「惜售/冲突」原因；返回空字符串表示可放心日常送。
+    /// </summary>
+    public static string EvaluateGiftCaution(
+        string bareItemId,
+        int totalOwnedAcrossAllContainers,
+        int baseSellPrice,
+        bool isBook,
+        bool neededForBundle,
+        bool neededForMuseum,
+        bool neededForActiveQuest)
+    {
+        if (neededForBundle)
+            return "献祭缺";
+        if (neededForMuseum)
+            return "未捐博物馆";
+        if (isBook)
+            return "技能书";
+        if (neededForActiveQuest)
+            return "任务用";
+        if (!string.IsNullOrWhiteSpace(bareItemId) && RarePreciousItemIds.Contains(bareItemId))
+            return "稀有贵重";
+        if (baseSellPrice >= 500 && totalOwnedAcrossAllContainers <= 1)
+            return "贵重独苗";
+        return "";
+    }
+
+    /// <summary>计算距下次生日的剩余天数（支持跨季与跨年，0=今天，-1=无效）。</summary>
+    public static int CalculateDaysUntilBirthday(
+        string currentSeason,
+        int currentDay,
+        string? birthdaySeason,
+        int birthdayDay)
+    {
+        int curS = SeasonToIndex(currentSeason);
+        int bdayS = SeasonToIndex(birthdaySeason);
+        if (curS < 0 || bdayS < 0 || currentDay < 1 || currentDay > 28 || birthdayDay < 1 || birthdayDay > 28)
+            return -1;
+
+        int curAbs = curS * 28 + (currentDay - 1);
+        int bdayAbs = bdayS * 28 + (birthdayDay - 1);
+        int diff = bdayAbs - curAbs;
+        if (diff < 0)
+            diff += 112;
+        return diff;
+    }
+
+    private static int SeasonToIndex(string? season) => season?.Trim().ToLowerInvariant() switch
+    {
+        "spring" => 0,
+        "summer" => 1,
+        "fall" => 2,
+        "winter" => 3,
+        _ => -1
+    };
+
+    /// <summary>
+    /// 挑选最适合日常送出的无冲突礼物，并顺带返回第一个需要提醒避开的慎送高好感物品。
+    /// </summary>
+    public static GiftMatchItem? PickPreferredGift(NpcProfile npc, out GiftMatchItem? topCautionedGift)
+    {
+        var allOwned = npc.BackpackGifts
+            .Select(g => (Gift: g, InBackpack: true))
+            .Concat(npc.StorageGifts.Select(g => (Gift: g, InBackpack: false)))
+            .ToList();
+
+        topCautionedGift = allOwned
+            .Where(x => x.Gift.IsCautioned)
+            .OrderByDescending(x => x.Gift.IsLoved)
+            .ThenByDescending(x => x.InBackpack)
+            .Select(x => x.Gift)
+            .FirstOrDefault();
+
+        return allOwned
+            .Where(x => !x.Gift.IsCautioned)
+            .OrderByDescending(x => x.Gift.IsLoved)
+            .ThenByDescending(x => x.InBackpack)
+            .Select(x => x.Gift)
+            .FirstOrDefault();
+    }
+
     private void AddDynamicEventTip(List<ProgressiveTip> tips, string triggerKey, bool isSpecial)
     {
         var ev = _guide.GetDynamicEvent(triggerKey);
