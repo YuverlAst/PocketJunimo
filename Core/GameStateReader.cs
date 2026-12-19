@@ -570,7 +570,8 @@ public sealed class GameStateReader
             return empty;
 
         var backLayer = location.Map.GetLayer("Back");
-        if (backLayer is null)
+        var buildingsLayer = location.Map.GetLayer("Buildings");
+        if (backLayer is null || buildingsLayer is null)
             return empty;
 
         int w = backLayer.LayerWidth;
@@ -586,7 +587,13 @@ public sealed class GameStateReader
         {
             for (int y = 0; y < h; y++)
             {
-                string? action = location.doesTileHaveProperty(x, y, "Action", "Buildings");
+                var bldTile = buildingsLayer.Tiles[x, y];
+                string? action = null;
+                if (bldTile is not null && bldTile.Properties.TryGetValue("Action", out var actProp))
+                    action = actProp?.ToString();
+                if (string.IsNullOrWhiteSpace(action))
+                    action = location.doesTileHaveProperty(x, y, "Action", "Buildings");
+
                 if (IndoorBedroomReachability.IsInteriorDoorAction(action))
                 {
                     // 无论是无锁普通门("Door"，如商店大厅通往客厅的门)还是卧室门("Door Abigail")，在开锁基线中都必须可通行！
@@ -620,8 +627,10 @@ public sealed class GameStateReader
 
                 if (!walkable[x, y])
                 {
-                    walkable[x, y] = backLayer.Tiles[x, y] is not null
-                        && location.isTilePassable(new Vector2(x, y));
+                    bool hasBack = backLayer.Tiles[x, y] is not null;
+                    bool hasBld = bldTile is not null;
+                    bool isPassable = hasBld && (bldTile!.Properties.ContainsKey("Passable") || bldTile.TileIndexProperties.ContainsKey("Passable"));
+                    walkable[x, y] = hasBack && (!hasBld || isPassable);
                 }
             }
         }
@@ -634,13 +643,14 @@ public sealed class GameStateReader
         {
             var dest = Game1.getLocationFromName(warp.TargetName);
             if (dest is not null && dest.IsOutdoors)
+            {
+                // 只取第一个室外正门入口（避免把玛鲁卧室后门等私人出口误当成公共入口）
                 entries.Add((warp.X, warp.Y));
+                break;
+            }
         }
-        if (entries.Count == 0)
-        {
-            foreach (var warp in location.warps)
-                entries.Add((warp.X, warp.Y));
-        }
+        if (entries.Count == 0 && location.warps.Count > 0)
+            entries.Add((location.warps[0].X, location.warps[0].Y));
 
         return new IndoorBedroomReachability.PrecomputedMapReachability(walkable, lockedDoors, entries, true);
     }
