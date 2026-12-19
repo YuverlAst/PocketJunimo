@@ -93,6 +93,25 @@ public sealed class MorningBriefingMenu : IClickableMenu
         RecalculateLayout();
     }
 
+    public void TriggerGamepadFocusButton(int buttonIndex)
+    {
+        if (!_inputGuard.TryAcquireNavigation(Game1.ticks, Environment.TickCount64))
+            return;
+        _focusedButton = Math.Clamp(buttonIndex, 0, 1);
+        Game1.playSound("shiny4");
+    }
+
+    public void TriggerGamepadCycleNpc(int delta)
+    {
+        CycleFocusNpc(delta);
+    }
+
+    public void TriggerGamepadClose()
+    {
+        Game1.playSound("bigDeSelect");
+        this.exitThisMenuNoSound();
+    }
+
     public void TriggerGamepadPrimaryAction()
     {
         if (!_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64))
@@ -352,8 +371,12 @@ public sealed class MorningBriefingMenu : IClickableMenu
             string giftText = bestGift is not null
                 ? $"可送：{bestGift.DisplayName}（{bestGift.SourceLabel}）"
                 : "暂无现成喜爱礼物";
-            string countTag = _focusNpcs.Count > 1 ? $"({_focusNpcIndex + 1}/{_focusNpcs.Count})" : "";
-            string npcLine = $"关注{countTag} · {focusNpc.DisplayName}{bdayTag}：{focusNpc.CurrentLocationName} | {giftText}";
+            string switchHint = _focusNpcs.Count > 1
+                ? (Game1.options.gamepadControls
+                    ? $"({_focusNpcIndex + 1}/{_focusNpcs.Count} LB/RB切)"
+                    : $"({_focusNpcIndex + 1}/{_focusNpcs.Count} 点此切)")
+                : "";
+            string npcLine = $"关注{switchHint} · {focusNpc.DisplayName}{bdayTag}：{focusNpc.CurrentLocationName} | {giftText}";
             npcLines = CardLayoutEngine.WrapText(npcLine, m.CaptionScale, innerW, Measure);
             int npcLineH = CardLayoutEngine.ComputeLineHeight(m.CaptionScale, 4, Measure);
             npcBlockH = npcLines.Count * npcLineH;

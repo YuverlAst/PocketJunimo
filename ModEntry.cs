@@ -206,27 +206,79 @@ public sealed class ModEntry : Mod
         if (!Context.IsWorldReady)
             return;
 
-        // 菜单打开时由 SMAPI 原生拦截手柄 A / X，彻底避免星露谷将其转成虚拟鼠标左/右键导致失灵或误关
-        if (e.Button is SButton.ControllerA or SButton.ControllerX)
+        // 菜单打开时由 SMAPI 原生统一拦截全部手柄按键并 Suppress，
+        // 彻底绕过星露谷内部对虚拟鼠标坐标/菜单按键的混乱转发，做到全场景零失效、零连跳
+        if (Game1.activeClickableMenu is PocketPhoneMenu phoneMenu)
         {
-            if (Game1.activeClickableMenu is PocketPhoneMenu phoneMenu)
+            switch (e.Button)
             {
-                this.Helper.Input.Suppress(e.Button);
-                if (e.Button == SButton.ControllerA)
+                case SButton.LeftShoulder:
+                    this.Helper.Input.Suppress(e.Button);
+                    phoneMenu.TriggerGamepadTabStep(-1);
+                    return;
+                case SButton.RightShoulder:
+                    this.Helper.Input.Suppress(e.Button);
+                    phoneMenu.TriggerGamepadTabStep(1);
+                    return;
+                case SButton.DPadUp:
+                case SButton.LeftThumbstickUp:
+                    this.Helper.Input.Suppress(e.Button);
+                    phoneMenu.TriggerGamepadMoveSelection(-1);
+                    return;
+                case SButton.DPadDown:
+                case SButton.LeftThumbstickDown:
+                    this.Helper.Input.Suppress(e.Button);
+                    phoneMenu.TriggerGamepadMoveSelection(1);
+                    return;
+                case SButton.ControllerA:
+                    this.Helper.Input.Suppress(e.Button);
                     phoneMenu.TriggerGamepadPrimaryAction();
-                else
+                    return;
+                case SButton.ControllerX:
+                    this.Helper.Input.Suppress(e.Button);
                     phoneMenu.TriggerGamepadSecondaryAction();
-                return;
+                    return;
+                case SButton.ControllerB:
+                case SButton.ControllerStart:
+                case SButton.ControllerBack:
+                    this.Helper.Input.Suppress(e.Button);
+                    phoneMenu.TriggerGamepadClose();
+                    return;
             }
-
-            if (Game1.activeClickableMenu is MorningBriefingMenu briefingMenu)
+        }
+        else if (Game1.activeClickableMenu is MorningBriefingMenu briefingMenu)
+        {
+            switch (e.Button)
             {
-                this.Helper.Input.Suppress(e.Button);
-                if (e.Button == SButton.ControllerA)
+                case SButton.LeftShoulder:
+                    this.Helper.Input.Suppress(e.Button);
+                    briefingMenu.TriggerGamepadCycleNpc(-1);
+                    return;
+                case SButton.RightShoulder:
+                case SButton.ControllerX:
+                    this.Helper.Input.Suppress(e.Button);
+                    briefingMenu.TriggerGamepadCycleNpc(1);
+                    return;
+                case SButton.DPadLeft:
+                case SButton.LeftThumbstickLeft:
+                    this.Helper.Input.Suppress(e.Button);
+                    briefingMenu.TriggerGamepadFocusButton(0);
+                    return;
+                case SButton.DPadRight:
+                case SButton.LeftThumbstickRight:
+                    this.Helper.Input.Suppress(e.Button);
+                    briefingMenu.TriggerGamepadFocusButton(1);
+                    return;
+                case SButton.ControllerA:
+                    this.Helper.Input.Suppress(e.Button);
                     briefingMenu.TriggerGamepadPrimaryAction();
-                else
-                    briefingMenu.TriggerGamepadSecondaryAction();
-                return;
+                    return;
+                case SButton.ControllerB:
+                case SButton.ControllerStart:
+                case SButton.ControllerBack:
+                    this.Helper.Input.Suppress(e.Button);
+                    briefingMenu.TriggerGamepadClose();
+                    return;
             }
         }
 

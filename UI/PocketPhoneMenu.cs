@@ -164,12 +164,12 @@ public sealed class PocketPhoneMenu : IClickableMenu
         if (_toastTicks > 0)
             _toastTicks--;
 
-        // 手柄右摇杆平滑滚动长内容（方便阅读展开后的 3/3 详情或参谋建议）
-        if (Game1.options.gamepadControls && _maxScroll > 0)
+        // 手柄右摇杆平滑滚动长内容（不依赖 gamepadControls 标志，连接手柄即刻可用）
+        if (_maxScroll > 0)
         {
-            float ry = Game1.input.GetGamePadState().ThumbSticks.Right.Y;
-            if (Math.Abs(ry) > 0.25f)
-                _scrollOffset = Math.Clamp(_scrollOffset - (int)(ry * 10f), 0, _maxScroll);
+            var pad = Game1.input.GetGamePadState();
+            if (pad.IsConnected && Math.Abs(pad.ThumbSticks.Right.Y) > 0.25f)
+                _scrollOffset = Math.Clamp(_scrollOffset - (int)(pad.ThumbSticks.Right.Y * 10f), 0, _maxScroll);
         }
     }
 
@@ -205,6 +205,23 @@ public sealed class PocketPhoneMenu : IClickableMenu
         int cur = GetRevealLevel(id);
         _revealLevels[id] = cur >= maxLevel ? 1 : cur + 1;
         Game1.playSound("shwip");
+    }
+
+    public void TriggerGamepadTabStep(int delta)
+    {
+        SwitchTab((PhoneTab)(((int)_activeTab + delta + 4) % 4));
+    }
+
+    public void TriggerGamepadMoveSelection(int delta)
+    {
+        if (_inputGuard.TryAcquireNavigation(Game1.ticks, Environment.TickCount64))
+            MoveSelection(delta);
+    }
+
+    public void TriggerGamepadClose()
+    {
+        Game1.playSound("bigDeSelect");
+        this.exitThisMenuNoSound();
     }
 
     /// <summary>由 SMAPI ButtonPressed 直接转发手柄 A，彻底绕过星露谷对虚拟鼠标坐标的模拟点击。</summary>
