@@ -91,6 +91,20 @@ public sealed class AdvisorCoreTests
     }
 
     [Fact]
+    public void AiProviderPresets_UsesCurrent2026ActiveDefaultModels()
+    {
+        var gemini = AiProviderPresets.Resolve(new SimpleAiSettings { AiProvider = "Gemini", AiModel = "" });
+        var deepseek = AiProviderPresets.Resolve(new SimpleAiSettings { AiProvider = "DeepSeek", AiModel = "" });
+        var openai = AiProviderPresets.Resolve(new SimpleAiSettings { AiProvider = "OpenAI", AiModel = "" });
+        var claude = AiProviderPresets.Resolve(new SimpleAiSettings { AiProvider = "Claude", AiModel = "" });
+
+        Assert.Equal("gemini-3.8-flash", gemini.Model);
+        Assert.Equal("deepseek-flash", deepseek.Model);
+        Assert.Equal("gpt-6-luna", openai.Model);
+        Assert.Equal("claude-haiku-5-5", claude.Model);
+    }
+
+    [Fact]
     public void RuleEngine_Spring12_CalculatesAffordableStrawberriesInLevel3()
     {
         var repo = GuideRepository.LoadFromFile(GuideJsonPath);
