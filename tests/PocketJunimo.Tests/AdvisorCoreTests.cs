@@ -99,7 +99,7 @@ public sealed class AdvisorCoreTests
         var claude = AiProviderPresets.Resolve(new SimpleAiSettings { AiProvider = "Claude", AiModel = "" });
 
         Assert.Equal("gemini-3.5-flash-lite", gemini.Model);
-        Assert.Equal("deepseek-flash", deepseek.Model);
+        Assert.Equal("deepseek-chat", deepseek.Model);
         Assert.Equal("gpt-6-luna", openai.Model);
         Assert.Equal("claude-haiku-5-5", claude.Model);
     }
@@ -351,6 +351,27 @@ public sealed class AdvisorCoreTests
         // 回复格式清洗：去星号、压空行
         string cleaned = MultiModelAiClient.CleanResponseFormatting("1. **先下矿**\n\n2. 准备夏威夷宴会食材\n\n");
         Assert.Equal("1. 先下矿\n2. 准备夏威夷宴会食材", cleaned);
+    }
+
+    [Fact]
+    public async Task MultiModelAiClient_DetectsThinkingTokenExhaustionAndDisablesThinkingForDeepSeekFlash()
+    {
+        var ep = AiProviderPresets.Resolve(new SimpleAiSettings { AiProvider = "DeepSeek", AiModel = "deepseek-flash", AiApiKey = "sk-test" });
+        using var req = MultiModelAiClient.BuildRequest(ep, "sys", "usr", 450);
+        string reqBody = await req.Content!.ReadAsStringAsync();
+        Assert.Contains("\"thinking\":{\"type\":\"disabled\"}", reqBody);
+
+        string thinkingExhaustedJson = "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"很长一段内部思考...\"}}]}";
+        Assert.True(MultiModelAiClient.IsThinkingTokenExhausted(AiProtocol.OpenAiCompatible, thinkingExhaustedJson));
+
+        using var http = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(thinkingExhaustedJson, Encoding.UTF8, "application/json")
+        }));
+        using var client = new MultiModelAiClient(http);
+        var res = await client.AskAsync(new SimpleAiSettings { AiProvider = "DeepSeek", AiApiKey = "sk-test" }, "sys", "usr");
+        Assert.False(res.Success);
+        Assert.Contains("内部思考", res.Text);
     }
 
     private sealed class StubHandler : HttpMessageHandler

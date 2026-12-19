@@ -50,7 +50,7 @@ public static class AiProviderPresets
 {
     private static readonly Dictionary<string, AiProviderSpec> Specs = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["DeepSeek"] = new("DeepSeek", AiProtocol.OpenAiCompatible, "https://api.deepseek.com/v1", "deepseek-flash", true),
+        ["DeepSeek"] = new("DeepSeek", AiProtocol.OpenAiCompatible, "https://api.deepseek.com/v1", "deepseek-chat", true),
         ["OpenAI"] = new("OpenAI", AiProtocol.OpenAiCompatible, "https://api.openai.com/v1", "gpt-6-luna", true),
         ["Gemini"] = new("Gemini", AiProtocol.GeminiNative, "https://generativelanguage.googleapis.com/v1beta", "gemini-3.5-flash-lite", true),
         ["Claude"] = new("Claude", AiProtocol.ClaudeNative, "https://api.anthropic.com/v1", "claude-haiku-5-5", true),

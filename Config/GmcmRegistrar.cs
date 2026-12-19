@@ -195,7 +195,7 @@ public static class GmcmRegistrar
             getValue: () => getConfig().AiModel,
             setValue: val => getConfig().AiModel = val.Trim(),
             name: () => "模型名称（留空用推荐默认）",
-            tooltip: () => "默认：DeepSeek=deepseek-flash / Gemini=gemini-3.5-flash-lite / OpenAI=gpt-6-luna / Claude=claude-haiku-5-5；也可自定义任何在服模型名。"
+            tooltip: () => "默认：DeepSeek=deepseek-chat / Gemini=gemini-3.5-flash-lite / OpenAI=gpt-6-luna / Claude=claude-haiku-5-5；也可自定义任何在服模型名。"
         );
 
         gmcm.AddTextOption(

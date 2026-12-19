@@ -29,7 +29,7 @@ $CandidateSources = @(
 )
 
 $ProviderCatalog = @(
-    @{ Key = "DeepSeek";     Label = "DeepSeek（推荐 · 国内直连，性价比极高）"; DefaultModel = "deepseek-flash";          BaseUrl = "https://api.deepseek.com/v1";                              Protocol = "OpenAI"; NeedsKey = $true;  NeedsProxyHint = $false }
+    @{ Key = "DeepSeek";     Label = "DeepSeek（推荐 · 国内直连，性价比极高）"; DefaultModel = "deepseek-chat";           BaseUrl = "https://api.deepseek.com/v1";                              Protocol = "OpenAI"; NeedsKey = $true;  NeedsProxyHint = $false }
     @{ Key = "Qwen";         Label = "通义千问 Qwen（国内直连）";               DefaultModel = "qwen-flash";              BaseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1";        Protocol = "OpenAI"; NeedsKey = $true;  NeedsProxyHint = $false }
     @{ Key = "Kimi";         Label = "Kimi 月之暗面（国内直连）";               DefaultModel = "kimi-k3.1-pro-highspeed"; BaseUrl = "https://api.moonshot.cn/v1";                               Protocol = "OpenAI"; NeedsKey = $true;  NeedsProxyHint = $false }
     @{ Key = "Zhipu";        Label = "智谱清言 GLM（国内直连）";                DefaultModel = "glm-5.3-flash";           BaseUrl = "https://open.bigmodel.cn/api/paas/v4";                     Protocol = "OpenAI"; NeedsKey = $true;  NeedsProxyHint = $false }

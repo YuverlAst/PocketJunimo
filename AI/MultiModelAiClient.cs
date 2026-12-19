@@ -85,7 +85,12 @@ public sealed class MultiModelAiClient : IDisposable
 
             string parsed = ParseResponseContent(endpoint.Protocol, body);
             if (string.IsNullOrWhiteSpace(parsed))
+            {
+                if (IsThinkingTokenExhausted(endpoint.Protocol, body))
+                    return new AiResponseResult(false, "模型将全部输出额度用在了内部思考，未生成正文。请在设置中调高单次最大回复 Token（如 1000+），或改用非思考模型（如 deepseek-chat）。", summary);
+
                 return new AiResponseResult(false, "模型返回内容为空，请检查模型名称是否正确。", summary);
+            }
 
             return new AiResponseResult(true, CleanResponseFormatting(parsed), summary);
         }
@@ -154,17 +159,21 @@ public sealed class MultiModelAiClient : IDisposable
             ? endpoint.BaseUrl
             : $"{endpoint.BaseUrl}/chat/completions";
 
-        var payload = new
+        var payload = new Dictionary<string, object>
         {
-            model = endpoint.Model,
-            max_tokens = maxTokens,
-            temperature = 0.4,
-            messages = new object[]
+            ["model"] = endpoint.Model,
+            ["max_tokens"] = maxTokens,
+            ["temperature"] = 0.4,
+            ["messages"] = new object[]
             {
                 new { role = "system", content = systemPrompt },
                 new { role = "user", content = userPrompt }
             }
         };
+
+        // DeepSeek 的 deepseek-flash 默认开启隐式思考，低 max_tokens 下容易耗尽额度导致正文为空；显式关闭思考可提速并杜绝空回复
+        if (endpoint.Model.Equals("deepseek-flash", StringComparison.OrdinalIgnoreCase))
+            payload["thinking"] = new { type = "disabled" };
 
         var req = new HttpRequestMessage(HttpMethod.Post, url)
         {
@@ -240,6 +249,32 @@ public sealed class MultiModelAiClient : IDisposable
         req.Headers.Add("x-api-key", endpoint.ApiKey);
         req.Headers.Add("anthropic-version", "2023-06-01");
         return req;
+    }
+
+    public static bool IsThinkingTokenExhausted(AiProtocol protocol, string responseJson)
+    {
+        if (protocol != AiProtocol.OpenAiCompatible || string.IsNullOrWhiteSpace(responseJson))
+            return false;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(responseJson);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("choices", out var choices) || choices.GetArrayLength() == 0)
+                return false;
+
+            var first = choices[0];
+            bool hitLength = first.TryGetProperty("finish_reason", out var fr) &&
+                             string.Equals(fr.GetString(), "length", StringComparison.OrdinalIgnoreCase);
+            bool hasReasoning = first.TryGetProperty("message", out var msg) &&
+                                msg.TryGetProperty("reasoning_content", out var rc) &&
+                                !string.IsNullOrWhiteSpace(rc.GetString());
+            return hitLength && hasReasoning;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string ParseOpenAiText(JsonElement root)
