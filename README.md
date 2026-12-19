@@ -4,6 +4,8 @@
 
 **《星露谷物语》1.6 轻量化、防剧透、不切屏的随身游戏助手**
 
+**简体中文** | [English](README.en.md)
+
 [![Release](https://img.shields.io/github/v/release/YuverlAst/PocketJunimo?label=最新版本&color=267A4B)](https://github.com/YuverlAst/PocketJunimo/releases/latest)
 [![Stardew Valley](https://img.shields.io/badge/Stardew%20Valley-1.6+-286A9E)](https://www.stardewvalley.net/)
 [![SMAPI](https://img.shields.io/badge/SMAPI-4.0+-634B9E)](https://smapi.io/)

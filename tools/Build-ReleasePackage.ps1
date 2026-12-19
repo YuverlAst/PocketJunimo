@@ -52,6 +52,9 @@ if (Test-Path $AssetsSrc) {
 Copy-Item -Path (Join-Path $RepoRoot "tools\一键安装与配置.bat") -Destination $StageDir -Force
 Copy-Item -Path (Join-Path $RepoRoot "tools\PocketJunimoInstaller.ps1") -Destination $ToolsStage -Force
 Copy-Item -Path (Join-Path $RepoRoot "README.md") -Destination $StageDir -Force
+if (Test-Path (Join-Path $RepoRoot "README.en.md")) {
+    Copy-Item -Path (Join-Path $RepoRoot "README.en.md") -Destination $StageDir -Force
+}
 Copy-Item -Path (Join-Path $RepoRoot "LICENSE") -Destination $StageDir -Force
 
 Write-Host "[3/4] 隐私安全核验（严禁包含 config.json 或密钥）..." -ForegroundColor Cyan
