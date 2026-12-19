@@ -683,8 +683,7 @@ while ($true) {
     Write-Host "  [2] 自定义安装（手动选择游戏目录 / 可选重置配置）"
     Write-Host "  [3] 配置 AI 深度参谋 + 一键测试连接"
     Write-Host "  [4] 快速自定义外观（主题配色 / 左右停靠 / 字号 / 晨间推送）"
-    Write-Host "  [5] 查看当前环境与配置自检"
-    Write-Host "  [6] 卸载随身祝尼魔（干净移除，可选备份配置）" -ForegroundColor DarkYellow
+    Write-Host "  [5] 卸载随身祝尼魔（干净移除，可选备份配置）" -ForegroundColor DarkYellow
     Write-Host "  [0] 退出"
     Write-Host ""
 
@@ -718,9 +717,6 @@ while ($true) {
             if ($detectedGameDir) { Invoke-UiQuickConfig $detectedGameDir }
         }
         "5" {
-            Show-EnvironmentStatus $detectedGameDir
-        }
-        "6" {
             if (-not $detectedGameDir) { $detectedGameDir = Select-CustomGameDir }
             if ($detectedGameDir) { Invoke-UninstallMod $detectedGameDir }
         }
@@ -729,7 +725,7 @@ while ($true) {
             break
         }
         default {
-            Write-Warn "无效选项，请输入 0~6。"
+            Write-Warn "无效选项，请输入 0~5。"
         }
     }
     if ($op -eq "0") { break }

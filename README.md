@@ -123,7 +123,7 @@
 ### 方法 A：一键脚本卸载（推荐）
 
 1. 先退出《星露谷物语》，双击解压目录中的 **`一键安装与配置.bat`**。
-2. 输入 **`6`** 回车，按提示输入 **`Y`** 确认卸载。
+2. 输入 **`5`** 回车，按提示输入 **`Y`** 确认卸载。
 3. 卸载前可选择是否将 `config.json`（含你的 API Key 与关注人物）备份到桌面（`PocketJunimo-config-backup.json`），随后脚本会干净移除 `Mods\PocketJunimo`。
 
 ### 方法 B：手动卸载
@@ -238,7 +238,7 @@ Mod 会自动读取 Windows「系统代理」设置；请确认你的代理工�
 
 > PocketJunimo never modifies save files and can be removed cleanly at any time without affecting your saves, SMAPI, or other mods.
 
-- **Option A — One-Click Script Uninstall**: Close the game, double-click **`一键安装与配置.bat`**, enter **`6`**, and confirm with **`Y`** (optionally backs up `config.json` to your Desktop).
+- **Option A — One-Click Script Uninstall**: Close the game, double-click **`一键安装与配置.bat`**, enter **`5`**, and confirm with **`Y`** (optionally backs up `config.json` to your Desktop).
 - **Option B — Manual Uninstall**: Close the game and delete `<Stardew Valley>\Mods\PocketJunimo`.
 
 ### Controls
