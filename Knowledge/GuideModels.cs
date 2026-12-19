@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace PelicanPocket.Knowledge;
+namespace PocketJunimo.Knowledge;
 
 public sealed class GuideDatabase
 {

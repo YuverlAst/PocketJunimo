@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    鹈鹕镇掌中宝 (PelicanPocket) 一键安装、升级与小白配置向导
+    随身祝尼魔 (PocketJunimo) 一键安装、升级与小白配置向导
 .DESCRIPTION
     支持自动定位 Steam/GOG/Xbox 星露谷目录、SMAPI/GMCM 环境检测、升级保留 config.json、
     AI 参谋向导式配置 + 一键测试连通性，以及免 GMCM 的外观预设快速切换。
@@ -14,7 +14,7 @@ $ErrorActionPreference = "Stop"
 try {
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
     [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
-    $Host.UI.RawUI.WindowTitle = "鹈鹕镇掌中宝 (PelicanPocket) 一键安装与配置向导"
+    $Host.UI.RawUI.WindowTitle = "随身祝尼魔 (PocketJunimo) 一键安装与配置向导"
 } catch {}
 
 # -----------------------------------------------------------------------------
@@ -22,8 +22,8 @@ try {
 # -----------------------------------------------------------------------------
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CandidateSources = @(
-    (Join-Path $ScriptDir "PelicanPocket"),
-    (Join-Path (Split-Path -Parent $ScriptDir) "PelicanPocket"),
+    (Join-Path $ScriptDir "PocketJunimo"),
+    (Join-Path (Split-Path -Parent $ScriptDir) "PocketJunimo"),
     (Join-Path (Split-Path -Parent $ScriptDir) "bin\Release\net6.0"),
     (Join-Path (Split-Path -Parent $ScriptDir) "bin\Debug\net6.0")
 )
@@ -43,7 +43,7 @@ $ProviderCatalog = @(
 function Write-Banner {
     Write-Host ""
     Write-Host "============================================================" -ForegroundColor Cyan
-    Write-Host "       鹈鹕镇掌中宝 (PelicanPocket) 安装与配置向导" -ForegroundColor White
+    Write-Host "       随身祝尼魔 (PocketJunimo) 安装与配置向导" -ForegroundColor White
     Write-Host "   《星露谷物语》1.6 轻量化防剧透随身助手 · 开箱即用版" -ForegroundColor DarkGray
     Write-Host "============================================================" -ForegroundColor Cyan
 }
@@ -55,7 +55,7 @@ function Write-Info([string]$msg) { Write-Host "  [信息] $msg" -ForegroundColo
 
 function Find-ModSourceDir {
     foreach ($dir in $CandidateSources) {
-        if ((Test-Path (Join-Path $dir "PelicanPocket.dll")) -and (Test-Path (Join-Path $dir "manifest.json"))) {
+        if ((Test-Path (Join-Path $dir "PocketJunimo.dll")) -and (Test-Path (Join-Path $dir "manifest.json"))) {
             return $dir
         }
     }
@@ -212,7 +212,7 @@ function Test-GameRunning {
 function Invoke-InstallMod([string]$gameDir, [bool]$keepExistingConfig = $true) {
     $srcDir = Find-ModSourceDir
     if (-not $srcDir) {
-        Write-Err "未找到 Mod 编译文件（PelicanPocket.dll / manifest.json），请确认压缩包已完整解压。"
+        Write-Err "未找到 Mod 编译文件（PocketJunimo.dll / manifest.json），请确认压缩包已完整解压。"
         return $false
     }
 
@@ -252,12 +252,18 @@ function Invoke-InstallMod([string]$gameDir, [bool]$keepExistingConfig = $true) 
         }
     }
 
-    $targetDir = Join-Path $modsDir "PelicanPocket"
+    $targetDir = Join-Path $modsDir "PocketJunimo"
+    $legacyDir = Join-Path $modsDir "PelicanPocket"
     $backupConfig = $null
     $existingConfigPath = Join-Path $targetDir "config.json"
+    $legacyConfigPath   = Join-Path $legacyDir "config.json"
     if ($keepExistingConfig -and (Test-Path $existingConfigPath)) {
         $backupConfig = [System.IO.File]::ReadAllText($existingConfigPath, [System.Text.Encoding]::UTF8)
         Write-Ok "已备份原有 config.json，升级安装不会丢失你的 API Key 和关注人物。"
+    } elseif ($keepExistingConfig -and (Test-Path $legacyConfigPath)) {
+        $backupConfig = [System.IO.File]::ReadAllText($legacyConfigPath, [System.Text.Encoding]::UTF8)
+        Write-Ok "检测到旧版 PelicanPocket 配置，已自动迁移你的 API Key 与关注人物到 PocketJunimo！"
+        Write-Warn "提醒：安装完成后请手动删除旧的 Mods\\PelicanPocket 文件夹，避免新旧两版同时加载。"
     }
 
     if (-not (Test-Path $targetDir)) {
@@ -265,10 +271,10 @@ function Invoke-InstallMod([string]$gameDir, [bool]$keepExistingConfig = $true) 
     }
 
     # 复制核心文件与 assets 目录（绝不携带源目录可能存在的 config.json）
-    Copy-Item -Path (Join-Path $srcDir "PelicanPocket.dll") -Destination $targetDir -Force
+    Copy-Item -Path (Join-Path $srcDir "PocketJunimo.dll") -Destination $targetDir -Force
     Copy-Item -Path (Join-Path $srcDir "manifest.json") -Destination $targetDir -Force
-    if (Test-Path (Join-Path $srcDir "PelicanPocket.pdb")) {
-        Copy-Item -Path (Join-Path $srcDir "PelicanPocket.pdb") -Destination $targetDir -Force
+    if (Test-Path (Join-Path $srcDir "PocketJunimo.pdb")) {
+        Copy-Item -Path (Join-Path $srcDir "PocketJunimo.pdb") -Destination $targetDir -Force
     }
 
     $srcAssets = Join-Path $srcDir "assets"
@@ -405,7 +411,7 @@ function Test-AiConnection($configObj) {
 }
 
 function Invoke-AiWizard([string]$gameDir) {
-    $configPath = Join-Path $gameDir "Mods\PelicanPocket\config.json"
+    $configPath = Join-Path $gameDir "Mods\PocketJunimo\config.json"
     $cfg = Get-OrCreateConfig $configPath
 
     Write-Host ""
@@ -479,7 +485,7 @@ function Invoke-AiWizard([string]$gameDir) {
 }
 
 function Invoke-UiQuickConfig([string]$gameDir) {
-    $configPath = Join-Path $gameDir "Mods\PelicanPocket\config.json"
+    $configPath = Join-Path $gameDir "Mods\PocketJunimo\config.json"
     $cfg = Get-OrCreateConfig $configPath
 
     Write-Host ""
@@ -539,7 +545,7 @@ function Show-EnvironmentStatus([string]$gameDir) {
     if ($gameDir -and (Test-Path $gameDir)) {
         $hasSmapi = Test-Path (Join-Path $gameDir "StardewModdingAPI.exe")
         $hasGmcm  = Test-Path (Join-Path $gameDir "Mods\GenericModConfigMenu")
-        $modDir   = Join-Path $gameDir "Mods\PelicanPocket"
+        $modDir   = Join-Path $gameDir "Mods\PocketJunimo"
         $modVer   = "未安装"
         if (Test-Path (Join-Path $modDir "manifest.json")) {
             try {
@@ -549,7 +555,7 @@ function Show-EnvironmentStatus([string]$gameDir) {
         }
         if ($hasSmapi) { Write-Ok "SMAPI：已安装" } else { Write-Warn "SMAPI：未安装（https://smapi.io）" }
         if ($hasGmcm)  { Write-Ok "GMCM：已安装" }  else { Write-Warn "GMCM：未安装（可选，推荐安装）" }
-        Write-Info "PelicanPocket 状态：$modVer"
+        Write-Info "PocketJunimo 状态：$modVer"
 
         $cfgPath = Join-Path $modDir "config.json"
         if (Test-Path $cfgPath) {

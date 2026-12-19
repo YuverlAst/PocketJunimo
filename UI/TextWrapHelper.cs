@@ -1,9 +1,9 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
-using PelicanPocket.Core;
+using PocketJunimo.Core;
 using StardewValley;
 
-namespace PelicanPocket.UI;
+namespace PocketJunimo.UI;
 
 public enum PocketTabIcon
 {

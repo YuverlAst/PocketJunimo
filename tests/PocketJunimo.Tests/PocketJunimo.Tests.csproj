@@ -14,7 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\PelicanPocket.csproj" />
+    <ProjectReference Include="..\..\PocketJunimo.csproj" />
   </ItemGroup>
 
 </Project>

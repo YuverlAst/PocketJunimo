@@ -2,7 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 
-namespace PelicanPocket.AI;
+namespace PocketJunimo.AI;
 
 public sealed record AiResponseResult(bool Success, string Text, string EndpointSummary);
 

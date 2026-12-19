@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace PelicanPocket.UI;
+namespace PocketJunimo.UI;
 
 public readonly record struct TextBoxMetrics(float Width, float Height);
 

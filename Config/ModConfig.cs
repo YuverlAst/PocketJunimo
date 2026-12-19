@@ -1,7 +1,7 @@
-using PelicanPocket.AI;
+using PocketJunimo.AI;
 using StardewModdingAPI.Utilities;
 
-namespace PelicanPocket.Config;
+namespace PocketJunimo.Config;
 
 public enum MorningPopupMode
 {

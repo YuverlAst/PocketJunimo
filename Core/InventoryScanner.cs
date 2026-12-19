@@ -2,7 +2,7 @@ using StardewValley;
 using StardewValley.Locations;
 using StardewValley.Objects;
 
-namespace PelicanPocket.Core;
+namespace PocketJunimo.Core;
 
 public sealed class OwnedItemRecord
 {

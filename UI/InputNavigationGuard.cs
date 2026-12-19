@@ -1,4 +1,4 @@
-namespace PelicanPocket.UI;
+namespace PocketJunimo.UI;
 
 /// <summary>
 /// 手柄与键盘导航防抖/同帧去重护栏：

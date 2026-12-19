@@ -1,10 +1,10 @@
-using PelicanPocket.Config;
-using PelicanPocket.Knowledge;
+using PocketJunimo.Config;
+using PocketJunimo.Knowledge;
 using StardewValley;
 using StardewValley.Locations;
 using StardewValley.Quests;
 
-namespace PelicanPocket.Core;
+namespace PocketJunimo.Core;
 
 /// <summary>
 /// 读取 SMAPI/星露谷 1.6.15 实时游戏状态，组装每日简报、锁定任务与意向 NPC 档案。

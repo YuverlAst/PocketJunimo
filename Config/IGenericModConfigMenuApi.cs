@@ -1,7 +1,7 @@
 using StardewModdingAPI;
 using StardewModdingAPI.Utilities;
 
-namespace PelicanPocket.Config;
+namespace PocketJunimo.Config;
 
 /// <summary>
 /// Generic Mod Config Menu (1.12+) 软依赖 API 声明。

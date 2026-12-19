@@ -1,6 +1,6 @@
 using StardewModdingAPI;
 
-namespace PelicanPocket.Config;
+namespace PocketJunimo.Config;
 
 public static class GmcmRegistrar
 {

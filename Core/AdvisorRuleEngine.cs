@@ -1,6 +1,6 @@
-using PelicanPocket.Knowledge;
+using PocketJunimo.Knowledge;
 
-namespace PelicanPocket.Core;
+namespace PocketJunimo.Core;
 
 /// <summary>
 /// 确定性本地规则引擎（0 费用、毫秒级、完全可离线测试）。

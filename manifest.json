@@ -1,10 +1,10 @@
 {
-  "Name": "PelicanPocket",
-  "Author": "PelicanPocket",
-  "Version": "0.1.0",
-  "Description": "《星露谷物语》1.6 轻量化防剧透随身参谋：晨间简报、任务与库存渐进提示、意向 NPC 礼物匹配与可选多模型 AI 建议。",
-  "UniqueID": "PelicanPocket.Advisor",
-  "EntryDll": "PelicanPocket.dll",
+  "Name": "PocketJunimo",
+  "Author": "Everyu",
+  "Version": "1.0.0",
+  "Description": "《星露谷物语》1.6 轻量化防剧透随身助手（随身祝尼魔）：晨间简报、任务与库存渐进提示、意向 NPC 礼物匹配与可选多模型 AI 参谋。",
+  "UniqueID": "Everyu.PocketJunimo",
+  "EntryDll": "PocketJunimo.dll",
   "MinimumApiVersion": "4.0.0",
   "UpdateKeys": [],
   "Dependencies": [

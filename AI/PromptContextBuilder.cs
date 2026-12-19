@@ -1,7 +1,7 @@
 using System.Text;
-using PelicanPocket.Core;
+using PocketJunimo.Core;
 
-namespace PelicanPocket.AI;
+namespace PocketJunimo.AI;
 
 public enum AiPromptPreset
 {

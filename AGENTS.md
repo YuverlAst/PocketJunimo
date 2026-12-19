@@ -1,6 +1,6 @@
-# PelicanPocket（《鹈鹕镇掌中宝》）项目指南
+# PocketJunimo（《随身祝尼魔》）项目指南
 
-> 《星露谷物语》1.6 专属轻量化防剧透辅助 SMAPI Mod（C# / .NET 6）。完整背景与取舍见 `docs/decisions-pelican-pocket.md`。
+> 《星露谷物语》1.6 专属轻量化防剧透辅助 SMAPI Mod（C# / .NET 6）。完整背景与取舍见 `docs/decisions-pocket-junimo.md`。
 
 ## 设计红线（改代码前必看）
 1. **克制轻量**：本 Mod 只是提升体验的辅助工具；「手机」仅作极简视觉容器以融入世界观，**绝不占据游戏核心设计，不搞多层套娃菜单，越轻越简单越好**。
@@ -22,12 +22,12 @@
 
 ## 常用命令（Windows PowerShell）
 - 运行单元测试（攻略库、规则引擎、多模型协议、中文排版越界拦截、手柄键防呆）：
-  `dotnet test tests\PelicanPocket.Tests\PelicanPocket.Tests.csproj`
+  `dotnet test tests\PocketJunimo.Tests\PocketJunimo.Tests.csproj`
 - 本地仅编译验证（默认不污染游戏 `Mods/` 目录）：
   `dotnet build`
-- 编译并自动部署到本机星露谷 `Mods/PelicanPocket`（进游戏测试时用）：
+- 编译并自动部署到本机星露谷 `Mods/PocketJunimo`（进游戏测试时用）：
   `dotnet build -p:EnableModDeploy=true`
-- 游戏内免重启热重载主题与攻略库：打开掌中宝按 `F5`，或在 SMAPI 控制台输入 `pp_reload`（调试晨间卡片输入 `pp_morning`）
+- 游戏内免重启热重载主题与攻略库：打开随身祝尼魔按 `F5`，或在 SMAPI 控制台输入 `pj_reload`（调试晨间卡片输入 `pj_morning`）
 - 打包发布 `.zip`：
   `dotnet build -c Release`
 

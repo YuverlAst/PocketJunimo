@@ -1,6 +1,6 @@
 using StardewValley;
 
-namespace PelicanPocket.Core;
+namespace PocketJunimo.Core;
 
 public static class LocationNameMapper
 {

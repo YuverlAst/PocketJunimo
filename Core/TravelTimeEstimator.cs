@@ -1,4 +1,4 @@
-namespace PelicanPocket.Core;
+namespace PocketJunimo.Core;
 
 /// <summary>
 /// 星露谷核心区域步行耗时估算器（单位：游戏分钟，10 游戏分钟 ≈ 现实 7 秒）。

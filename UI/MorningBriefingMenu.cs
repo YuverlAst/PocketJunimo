@@ -1,11 +1,11 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
-using PelicanPocket.Core;
+using PocketJunimo.Core;
 using StardewValley;
 using StardewValley.Menus;
 
-namespace PelicanPocket.UI;
+namespace PocketJunimo.UI;
 
 /// <summary>
 /// 起床自动淡入的「像素手机晨间锁屏推送」（与主界面 100% 同款炭灰金属像素机身）。
@@ -389,7 +389,7 @@ public sealed class MorningBriefingMenu : IClickableMenu
         }
 
         // 6. 底部按钮文字
-        DrawButtonLabel(b, font, _openButton, Game1.options.gamepadControls ? "[A] 打开掌中宝" : "打开掌中宝", Color.White, m.BodyScale);
+        DrawButtonLabel(b, font, _openButton, Game1.options.gamepadControls ? "[A] 打开随身祝尼魔" : "打开随身祝尼魔", Color.White, m.BodyScale);
         DrawButtonLabel(b, font, _closeButton, Game1.options.gamepadControls ? "[B] 收起" : "收起 (ESC)", _theme.TextPrimary, m.BodyScale);
 
         b.End();

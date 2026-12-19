@@ -1,7 +1,7 @@
 using System.Net;
 using Microsoft.Win32;
 
-namespace PelicanPocket.AI;
+namespace PocketJunimo.AI;
 
 /// <summary>
 /// 可靠的代理地址解析器：

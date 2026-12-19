@@ -1,4 +1,4 @@
-namespace PelicanPocket.Core;
+namespace PocketJunimo.Core;
 
 public sealed class DayContextSnapshot
 {

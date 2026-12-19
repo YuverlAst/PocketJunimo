@@ -1,16 +1,16 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
-using PelicanPocket.AI;
-using PelicanPocket.Config;
-using PelicanPocket.Core;
+using PocketJunimo.AI;
+using PocketJunimo.Config;
+using PocketJunimo.Core;
 using StardewValley;
 using StardewValley.Menus;
 
-namespace PelicanPocket.UI;
+namespace PocketJunimo.UI;
 
 /// <summary>
-/// 极简星露谷原版木纹羊皮纸风「掌中宝」主界面：
+/// 极简星露谷原版木纹羊皮纸风「随身祝尼魔」主界面：
 /// 4 个扁平直达标签、动态精确布局（零越界）、按 F5 免重启热重载主题，支持手柄 + 键鼠双模。
 /// </summary>
 public sealed class PocketPhoneMenu : IClickableMenu

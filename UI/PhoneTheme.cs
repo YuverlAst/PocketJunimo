@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Xna.Framework;
 
-namespace PelicanPocket.UI;
+namespace PocketJunimo.UI;
 
 /// <summary>
 /// 纯数值排版指标（与 MonoGame Color 解耦，便于单元测试）。
@@ -30,7 +30,7 @@ public sealed class ThemeMetrics
 }
 
 /// <summary>
-/// 可热重载的手机界面主题（读取 assets/theme.json，按 F5 或 pp_reload 免重启生效）。
+/// 可热重载的手机界面主题（读取 assets/theme.json，按 F5 或 pj_reload 免重启生效）。
 /// </summary>
 public sealed class PhoneTheme
 {

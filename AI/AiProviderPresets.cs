@@ -1,4 +1,4 @@
-namespace PelicanPocket.AI;
+namespace PocketJunimo.AI;
 
 public interface IAiSettings
 {

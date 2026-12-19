@@ -1,9 +1,9 @@
 using System.Text.Json;
-using PelicanPocket.Config;
-using PelicanPocket.UI;
+using PocketJunimo.Config;
+using PocketJunimo.UI;
 using Xunit;
 
-namespace PelicanPocket.Tests;
+namespace PocketJunimo.Tests;
 
 /// <summary>
 /// 防止回归的硬拦截测试：

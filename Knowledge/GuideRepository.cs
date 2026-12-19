@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace PelicanPocket.Knowledge;
+namespace PocketJunimo.Knowledge;
 
 /// <summary>
 /// 本地结构化 1.6 中文攻略库仓储，负责加载与快速索引查询。

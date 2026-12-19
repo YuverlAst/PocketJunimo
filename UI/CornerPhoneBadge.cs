@@ -2,7 +2,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StardewValley;
 
-namespace PelicanPocket.UI;
+namespace PocketJunimo.UI;
 
 /// <summary>
 /// 左下角迷你炭灰像素手机图标（与展开后的炭灰金属像素手机 100% 缩放同源）。
@@ -58,7 +58,7 @@ public sealed class CornerPhoneBadge
         // 鼠标悬停炭灰小气泡
         if (hovered)
         {
-            string tip = "鹈鹕镇掌中宝 (F2 / 右摇杆 / LB+Y)";
+            string tip = "随身祝尼魔 (F2 / 右摇杆 / LB+Y)";
             float scale = theme.Metrics.CaptionScale;
             var sz = TextWrapHelper.MeasureGameFont(Game1.smallFont, tip, scale);
             var tipRect = new Rectangle(rect.Right + 10, rect.Y + 10, (int)Math.Ceiling(sz.Width) + 20, (int)Math.Ceiling(sz.Height) + 12);

@@ -1,17 +1,17 @@
-using PelicanPocket.AI;
-using PelicanPocket.Config;
-using PelicanPocket.Core;
-using PelicanPocket.Knowledge;
-using PelicanPocket.UI;
+using PocketJunimo.AI;
+using PocketJunimo.Config;
+using PocketJunimo.Core;
+using PocketJunimo.Knowledge;
+using PocketJunimo.UI;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewModdingAPI.Utilities;
 using StardewValley;
 
-namespace PelicanPocket;
+namespace PocketJunimo;
 
 /// <summary>
-/// PelicanPocket（《鹈鹕镇掌中宝》）SMAPI 入口。
+/// PocketJunimo（《随身祝尼魔》）SMAPI 入口。
 /// </summary>
 public sealed class ModEntry : Mod
 {
@@ -44,12 +44,12 @@ public sealed class ModEntry : Mod
         helper.Events.Display.RenderedHud += OnRenderedHud;
 
         // 调试与免重启热重载控制台命令
-        helper.ConsoleCommands.Add("pp_reload", "免重启热重载 PelicanPocket 的主题(theme.json)与攻略库(guide-1.6.zh.json)。", OnCmdReload);
-        helper.ConsoleCommands.Add("pp_open", "立即打开鹈鹕镇掌中宝主界面。", (_, _) =>
+        helper.ConsoleCommands.Add("pj_reload", "免重启热重载 PocketJunimo 的主题(theme.json)与攻略库(guide-1.6.zh.json)。", OnCmdReload);
+        helper.ConsoleCommands.Add("pj_open", "立即打开随身祝尼魔主界面。", (_, _) =>
         {
             if (Context.IsWorldReady) OpenFullPhone();
         });
-        helper.ConsoleCommands.Add("pp_morning", "立即重演今日晨间推送卡片（方便免睡觉调试 UI）。", (_, _) =>
+        helper.ConsoleCommands.Add("pj_morning", "立即重演今日晨间推送卡片（方便免睡觉调试 UI）。", (_, _) =>
         {
             if (Context.IsWorldReady) OpenMorningBriefing();
         });

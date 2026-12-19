@@ -1,12 +1,12 @@
 using System.Net;
 using System.Text;
-using PelicanPocket.AI;
-using PelicanPocket.Config;
-using PelicanPocket.Core;
-using PelicanPocket.Knowledge;
+using PocketJunimo.AI;
+using PocketJunimo.Config;
+using PocketJunimo.Core;
+using PocketJunimo.Knowledge;
 using Xunit;
 
-namespace PelicanPocket.Tests;
+namespace PocketJunimo.Tests;
 
 public sealed class AdvisorCoreTests
 {
