@@ -314,6 +314,45 @@ public sealed class AdvisorCoreTests
         Assert.Contains("去矿井约40分", summary);
     }
 
+    [Fact]
+    public void GuideAndPrompts_DifferentiateThreeAdvisorDimensionsAndCleanFormatting()
+    {
+        var repo = GuideRepository.LoadFromFile(GuideJsonPath);
+        // 夏季7日应提前预告 4 天后的夏威夷宴会（夏11）
+        var upcoming = repo.GetUpcomingMilestones("summer", 7, 1, lookaheadDays: 7);
+        Assert.Contains(upcoming, x => x.Milestone.Id == "SU-11" && x.DaysUntil == 4);
+
+        var ctx = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "summer",
+            DayOfMonth = 7,
+            TimeOfDay = 720,
+            DailyLuck = 0.09,
+            UpcomingMilestoneNotes = new List<string> { "4天后(11日)：夏威夷宴会" }
+        };
+        var tips = new AdvisorRuleEngine(repo).BuildDailyTips(ctx);
+
+        string pRoute = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.TodayRoute, ctx, tips, Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        string pMiss = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.PriorityAndBundle, ctx, tips, Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        string pTrade = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.DecisionTradeoff, ctx, tips, Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+
+        // 三者共享同一个今日主轴
+        Assert.Contains("【今日主轴】大吉日：适合下矿冲层", pRoute);
+        Assert.Contains("【今日主轴】大吉日：适合下矿冲层", pMiss);
+        Assert.Contains("【今日主轴】大吉日：适合下矿冲层", pTrade);
+
+        // 三者各司其职、不混为一谈
+        Assert.Contains("【本次聚焦：今日顺路动线】", pRoute);
+        Assert.Contains("4天后(11日)：夏威夷宴会", pMiss);
+        Assert.Contains("【本次聚焦：近期防错过】", pMiss);
+        Assert.Contains("【本次聚焦：资源与任务取舍】", pTrade);
+
+        // 回复格式清洗：去星号、压空行
+        string cleaned = MultiModelAiClient.CleanResponseFormatting("1. **先下矿**\n\n2. 准备夏威夷宴会食材\n\n");
+        Assert.Equal("1. 先下矿\n2. 准备夏威夷宴会食材", cleaned);
+    }
+
     private sealed class StubHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;

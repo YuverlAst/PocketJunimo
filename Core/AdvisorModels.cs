@@ -24,6 +24,8 @@ public sealed class DayContextSnapshot
     public string CurrentLocationName { get; set; } = "农场";
     public bool HasHorse { get; set; }
     public HashSet<string> MissingBundleItemIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>未来 7 天内即将到来的本季节点摘要（如 "4天后: 夏威夷宴会"）。</summary>
+    public List<string> UpcomingMilestoneNotes { get; set; } = new();
 
     public int DaysLeftInSeason => Math.Max(0, 28 - DayOfMonth);
 }

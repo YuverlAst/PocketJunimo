@@ -841,23 +841,19 @@ public sealed class PocketPhoneMenu : IClickableMenu
             isLoading = _aiLoading;
         }
 
-        var presets = new (AiPromptPreset preset, string title, string desc)[]
+        var presets = new (AiPromptPreset preset, string title)[]
         {
-            (AiPromptPreset.TodayRoute, "规划今日顺路安排", "结合此刻位置、剩余时间、体力与任务给轻松路线"),
-            (AiPromptPreset.PriorityAndBundle, "近期防错过优先级", "结合本季剩余天数与节点，提醒最不该漏的事"),
-            (AiPromptPreset.DecisionTradeoff, "手头资源与任务取舍", "结合金钱、任务与背包状态给一条省心策略")
+            (AiPromptPreset.TodayRoute, "今日顺路动线"),
+            (AiPromptPreset.PriorityAndBundle, "近期防错过"),
+            (AiPromptPreset.DecisionTradeoff, "资源与任务取舍")
         };
 
-        foreach (var (preset, title, desc) in presets)
+        foreach (var (preset, title) in presets)
         {
             bool selected = _cards.Count == _selectedIndex;
             var spec = new CardSpec
             {
-                Title = isLoading ? $"思索中 · {title}" : $"> {title}",
-                BodyBlocks = new List<TextBlockSpec>
-                {
-                    new() { Text = desc, Scale = m.CaptionScale, ColorRole = "muted" }
-                }
+                Title = isLoading ? $"思索中 · {title}" : $"> {title}"
             };
 
             var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
@@ -871,7 +867,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 PrimaryAction = () => TriggerAiAdvisor(capturedPreset)
             });
 
-            y += layout.CardBounds.Height + m.CardGap;
+            y += layout.CardBounds.Height + 6;
         }
 
         // 回复展示卡

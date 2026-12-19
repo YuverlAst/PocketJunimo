@@ -60,6 +60,26 @@ public sealed class GuideRepository
             .ToList();
     }
 
+    /// <summary>查询本季未来 1~lookaheadDays 天内即将到来的关键节日/节点。</summary>
+    public IReadOnlyList<(SeasonalMilestoneEntry Milestone, int DaysUntil)> GetUpcomingMilestones(
+        string season,
+        int dayOfMonth,
+        int year,
+        int lookaheadDays = 7)
+    {
+        string normalizedSeason = season.Trim().ToLowerInvariant();
+        return _db.SeasonalMilestones
+            .Where(m =>
+                string.Equals(m.Season, normalizedSeason, StringComparison.OrdinalIgnoreCase) &&
+                m.StartDay > dayOfMonth &&
+                m.StartDay <= dayOfMonth + lookaheadDays &&
+                (m.YearMax <= 0 || year <= m.YearMax))
+            .OrderBy(m => m.StartDay)
+            .ThenByDescending(m => m.Priority)
+            .Select(m => (m, m.StartDay - dayOfMonth))
+            .ToList();
+    }
+
     public DynamicEventEntry? GetDynamicEvent(string triggerKey)
     {
         return _eventsByTrigger.TryGetValue(triggerKey, out var entry) ? entry : null;

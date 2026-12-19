@@ -87,7 +87,7 @@ public sealed class MultiModelAiClient : IDisposable
             if (string.IsNullOrWhiteSpace(parsed))
                 return new AiResponseResult(false, "模型返回内容为空，请检查模型名称是否正确。", summary);
 
-            return new AiResponseResult(true, parsed.Trim(), summary);
+            return new AiResponseResult(true, CleanResponseFormatting(parsed), summary);
         }
         catch (TaskCanceledException)
         {
@@ -128,6 +128,20 @@ public sealed class MultiModelAiClient : IDisposable
             AiProtocol.ClaudeNative => ParseClaudeText(root),
             _ => ParseOpenAiText(root)
         };
+    }
+
+    /// <summary>清洗模型偶发带出的 Markdown 星号与多余空行，适配紧凑窄卡片一屏阅读。</summary>
+    public static string CleanResponseFormatting(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return "";
+
+        string normalized = raw.Replace("\r\n", "\n").Replace("**", "").Replace("##", "").Replace("###", "");
+        var lines = normalized
+            .Split('\n')
+            .Select(l => l.Trim())
+            .Where(l => l.Length > 0);
+        return string.Join("\n", lines);
     }
 
     private static HttpRequestMessage BuildOpenAiCompatibleRequest(

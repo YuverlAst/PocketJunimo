@@ -94,7 +94,12 @@ public sealed class GameStateReader
                 Game1.player.currentLocation?.Name,
                 Game1.player.currentLocation),
             HasHorse = hasHorse,
-            MissingBundleItemIds = ReadMissingCommunityCenterBundleItemIds()
+            MissingBundleItemIds = ReadMissingCommunityCenterBundleItemIds(),
+            UpcomingMilestoneNotes = _guide
+                .GetUpcomingMilestones(season, day, Game1.year, lookaheadDays: 7)
+                .Take(3)
+                .Select(x => $"{x.DaysUntil}天后({x.Milestone.StartDay}日)：{x.Milestone.Title}（{x.Milestone.Level2}）")
+                .ToList()
         };
     }
 

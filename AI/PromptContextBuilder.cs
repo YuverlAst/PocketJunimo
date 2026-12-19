@@ -13,10 +13,10 @@ public enum AiPromptPreset
 public static class PromptContextBuilder
 {
     public const string SystemPrompt =
-        "你是《星露谷物语》1.6 版本的轻量随身参谋。请严格遵守：" +
-        "1) 仅基于玩家当前存档状态和 1.6 准确机制给出 3 条以内简短建议，总字数控制在 220 字内；" +
-        "2) 规划行动时必须综合当前时间、各区域移动耗时、NPC出门时间窗与镇上商店09:00开门规律，避免让玩家过早空跑或下矿后再长途折返；" +
-        "3) 保持克制，不剧透隐藏剧情，不替玩家排死全天行程，输出纯中文短句，不用 Markdown 标题和表格。";
+        "你是《星露谷物语》1.6 轻量随身参谋。必须严格遵守：" +
+        "1) 所有回答必须服从【今日主轴】，保持建议一致不自相矛盾；" +
+        "2) 只回答【本次聚焦】指定维度，严禁把其他维度的套话重复塞进来；" +
+        "3) 输出 2~3 条极简中文短句，总字数控制在 130 字以内，条与条之间仅用单个换行，禁止空行、禁止 Markdown 星号/标题/表格，不剧透隐藏剧情。";
 
     public static string BuildUserPrompt(
         AiPromptPreset preset,
@@ -26,68 +26,114 @@ public static class PromptContextBuilder
         IReadOnlyList<NpcProfile> trackedNpcs)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"【当前状态】第{ctx.Year}年 {AdvisorRuleEngine.FormatSeasonZh(ctx.Season)}{ctx.DayOfMonth}日 {AdvisorRuleEngine.FormatTime(ctx.TimeOfDay)}");
-        sb.AppendLine($"天气：{AdvisorRuleEngine.FormatWeatherZh(ctx)} | 运势：{AdvisorRuleEngine.FormatLuckLabel(ctx.DailyLuck)} | 位置：{ctx.CurrentLocationName}");
-        sb.AppendLine($"金钱：{ctx.Money}g | 体力：{ctx.Stamina}/{ctx.MaxStamina} | 背包空位：{ctx.FreeInventorySlots} | 本季剩 {ctx.DaysLeftInSeason} 天");
-        sb.AppendLine($"【出发耗时】{TravelTimeEstimator.BuildCompactSummary(ctx.CurrentLocationInternalName, ctx.HasHorse)}（镇上主要店铺多在09:00开门，餐吧12:00）");
 
-        if (ctx.IsFestivalToday)
-            sb.AppendLine($"今日节日：{ctx.FestivalName}");
-        if (ctx.IsBooksellerToday)
-            sb.AppendLine("今日事件：书商来访");
-        if (ctx.IsGreenRainTomorrow)
-            sb.AppendLine("明日预警：绿雨（苔藓雨）");
+        // 统一今日主轴：保证三个按钮的建议围绕同一核心节奏展开，互不打架
+        var mainActivity = dailyTips.FirstOrDefault(t => t.Id.StartsWith("ACT-", StringComparison.OrdinalIgnoreCase));
+        string mainAxis = mainActivity is not null
+            ? $"{mainActivity.Title}（{mainActivity.Level1}）"
+            : $"{AdvisorRuleEngine.FormatWeatherZh(ctx)}/{AdvisorRuleEngine.FormatLuckLabel(ctx.DailyLuck)}";
 
-        var topTips = dailyTips.Take(3).ToList();
-        if (topTips.Count > 0)
+        sb.AppendLine($"【今日主轴】{mainAxis}");
+        sb.AppendLine($"【当前状态】第{ctx.Year}年 {AdvisorRuleEngine.FormatSeasonZh(ctx.Season)}{ctx.DayOfMonth}日 {AdvisorRuleEngine.FormatTime(ctx.TimeOfDay)} | 位置：{ctx.CurrentLocationName} | 本季剩{ctx.DaysLeftInSeason}天");
+        sb.AppendLine($"天气：{AdvisorRuleEngine.FormatWeatherZh(ctx)} | 运势：{AdvisorRuleEngine.FormatLuckLabel(ctx.DailyLuck)} | 金钱：{ctx.Money}g | 体力：{ctx.Stamina}/{ctx.MaxStamina} | 背包空位：{ctx.FreeInventorySlots}");
+
+        if (preset == AiPromptPreset.TodayRoute)
         {
-            sb.AppendLine("【本地攻略已命中】");
-            foreach (var tip in topTips)
-                sb.AppendLine($"- {tip.Title}：{tip.Level2}");
+            sb.AppendLine($"【出发耗时】{TravelTimeEstimator.BuildCompactSummary(ctx.CurrentLocationInternalName, ctx.HasHorse)}（镇上店铺多09:00开门，餐吧12:00）");
+            AppendSpecialDayFlags(sb, ctx);
+            AppendFocusNpcs(sb, ctx, trackedNpcs, includeSchedule: true);
+            AppendTopQuests(sb, quests, maxCount: 2);
+            sb.AppendLine("【本次聚焦：今日顺路动线】请严格按时间先后给 2~3 步顺路安排（现在 -> 09:00后 -> 收尾），围绕今日主轴并避免过早空跑或长途折返。只讲路线与时机。");
         }
-
-        var activeQuests = quests.Take(3).ToList();
-        if (activeQuests.Count > 0)
+        else if (preset == AiPromptPreset.PriorityAndBundle)
         {
-            sb.AppendLine("【进行中任务】");
-            foreach (var q in activeQuests)
+            AppendSpecialDayFlags(sb, ctx);
+            var nonActTips = dailyTips.Where(t => !t.Id.StartsWith("ACT-", StringComparison.OrdinalIgnoreCase)).Take(3).ToList();
+            if (nonActTips.Count > 0)
             {
-                string pin = q.IsPinned ? "[追踪中]" : "";
-                string stock = string.IsNullOrWhiteSpace(q.TargetItemName)
-                    ? ""
-                    : $"（目标:{q.TargetItemName}×{q.RequiredCount}，背包{q.BackpackCount}，仓库{q.TotalOwned - q.BackpackCount}）";
-                string npcPart = string.IsNullOrWhiteSpace(q.TargetNpcDisplayName) ? "" : $"，交与:{q.TargetNpcDisplayName}";
-                sb.AppendLine($"- {pin}{q.Title}{stock}{npcPart}");
+                sb.AppendLine("【今日特别节点】");
+                foreach (var tip in nonActTips)
+                    sb.AppendLine($"- {tip.Title}：{tip.Level2}");
             }
-        }
-
-        var focusNpcs = trackedNpcs.Where(n => n.IsTracked || n.IsBirthdayToday).Take(3).ToList();
-        if (focusNpcs.Count > 0)
-        {
-            sb.AppendLine("【关注 NPC】");
-            foreach (var npc in focusNpcs)
+            if (ctx.UpcomingMilestoneNotes.Count > 0)
             {
-                string bday = npc.IsBirthdayToday ? "(今日生日)" : "";
-                string readyGift = npc.BackpackGifts.FirstOrDefault()?.DisplayName
-                    ?? npc.StorageGifts.FirstOrDefault()?.DisplayName
-                    ?? "暂无现成礼物";
-                string roomHint = npc.FriendshipHearts < 2 ? "，<2心不可进卧室" : "";
-                int travelMins = TravelTimeEstimator.EstimateMinutes(ctx.CurrentLocationInternalName, npc.CurrentLocationInternalName, ctx.HasHorse);
-                string schedPart = string.IsNullOrWhiteSpace(npc.NextScheduleWindow) ? "" : $"，后续：{npc.NextScheduleWindow}";
-                sb.AppendLine($"- {npc.DisplayName}{bday}：现于{npc.CurrentLocationName}(过去约{travelMins}分{roomHint}){schedPart}，可送：{readyGift}");
+                sb.AppendLine("【未来7天即将到来】");
+                foreach (string note in ctx.UpcomingMilestoneNotes)
+                    sb.AppendLine($"- {note}");
             }
-        }
+            if (ctx.MissingBundleItemIds.Count > 0)
+                sb.AppendLine($"【献祭缺口】社区中心当前仍缺 {ctx.MissingBundleItemIds.Count} 项献祭物。");
 
-        sb.AppendLine();
-        sb.Append("【请回答】");
-        sb.AppendLine(preset switch
+            sb.AppendLine("【本次聚焦：近期防错过】严禁重复讲今日常规下矿或路线！只提 2~3 件今日特别事件、未来7天内将到来的节日/换季节点或本季限定易漏项（标清剩几天）。");
+        }
+        else // DecisionTradeoff
         {
-            AiPromptPreset.TodayRoute => "结合我此刻位置、剩余时间和状态，给一个轻松顺路的接下来行动建议。",
-            AiPromptPreset.PriorityAndBundle => "结合本季剩余天数与当前节点，提醒我近期最不该错过的 1~2 件事。",
-            AiPromptPreset.DecisionTradeoff => "结合我手头任务、金钱与体力的取舍，给我一条最省心的策略建议。",
-            _ => "给我简短的游玩建议。"
-        });
+            AppendTopQuests(sb, quests, maxCount: 3);
+            AppendFocusNpcs(sb, ctx, trackedNpcs, includeSchedule: false);
+            sb.AppendLine("【本次聚焦：资源与任务取舍】严禁重复讲走路路线！只围绕当前金钱、体力、背包空位和追踪中任务的库存差额，给 2 条明确的「先做/先放/钱怎么留」取舍建议。");
+        }
 
         return sb.ToString();
+    }
+
+    private static void AppendSpecialDayFlags(StringBuilder sb, DayContextSnapshot ctx)
+    {
+        var flags = new List<string>();
+        if (ctx.IsFestivalToday) flags.Add($"今日节日:{ctx.FestivalName}");
+        if (ctx.IsBooksellerToday) flags.Add("今日书商来访");
+        if (ctx.IsTravelingCartToday) flags.Add("今日猪车(煤矿森林)");
+        if (ctx.IsGreenRainTomorrow) flags.Add("明日预警:绿雨");
+        if (flags.Count > 0)
+            sb.AppendLine($"【特殊日】{string.Join(" | ", flags)}");
+    }
+
+    private static void AppendTopQuests(StringBuilder sb, IReadOnlyList<QuestAdvice> quests, int maxCount)
+    {
+        var activeQuests = quests.Take(maxCount).ToList();
+        if (activeQuests.Count == 0)
+            return;
+
+        sb.AppendLine("【进行中任务】");
+        foreach (var q in activeQuests)
+        {
+            string pin = q.IsPinned ? "[追踪中]" : "";
+            string stock = string.IsNullOrWhiteSpace(q.TargetItemName)
+                ? ""
+                : $"（目标:{q.TargetItemName}x{q.RequiredCount}，背包{q.BackpackCount}，仓库{q.TotalOwned - q.BackpackCount}）";
+            string npcPart = string.IsNullOrWhiteSpace(q.TargetNpcDisplayName) ? "" : $"，交与:{q.TargetNpcDisplayName}";
+            sb.AppendLine($"- {pin}{q.Title}{stock}{npcPart}");
+        }
+    }
+
+    private static void AppendFocusNpcs(
+        StringBuilder sb,
+        DayContextSnapshot ctx,
+        IReadOnlyList<NpcProfile> trackedNpcs,
+        bool includeSchedule)
+    {
+        var focusNpcs = trackedNpcs.Where(n => n.IsTracked || n.IsBirthdayToday).Take(3).ToList();
+        if (focusNpcs.Count == 0)
+            return;
+
+        sb.AppendLine("【关注 NPC】");
+        foreach (var npc in focusNpcs)
+        {
+            string bday = npc.IsBirthdayToday ? "(今日生日)" : "";
+            string readyGift = npc.BackpackGifts.FirstOrDefault()?.DisplayName
+                ?? npc.StorageGifts.FirstOrDefault()?.DisplayName
+                ?? "暂无现成礼物";
+
+            if (includeSchedule)
+            {
+                string roomHint = npc.FriendshipHearts < 2 ? "，<2心不可进卧室" : "";
+                int travelMins = TravelTimeEstimator.EstimateMinutes(ctx.CurrentLocationInternalName, npc.CurrentLocationInternalName, ctx.HasHorse);
+                string schedPart = string.IsNullOrWhiteSpace(npc.NextScheduleWindow) ? "" : $"，后续:{npc.NextScheduleWindow}";
+                sb.AppendLine($"- {npc.DisplayName}{bday}：现于{npc.CurrentLocationName}(约{travelMins}分{roomHint}){schedPart}，可送:{readyGift}");
+            }
+            else
+            {
+                sb.AppendLine($"- {npc.DisplayName}{bday}：可送:{readyGift}");
+            }
+        }
     }
 }
