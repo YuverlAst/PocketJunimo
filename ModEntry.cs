@@ -21,6 +21,7 @@ public sealed class ModEntry : Mod
     private AdvisorRuleEngine? _ruleEngine;
     private GameStateReader? _stateReader;
     private MultiModelAiClient? _aiClient;
+    private readonly AdvisorSessionCache _aiCache = new();
     private readonly CornerPhoneBadge _cornerBadge = new();
 
     private bool _hasSpecialAlertToday;
@@ -137,6 +138,7 @@ public sealed class ModEntry : Mod
         if (!Context.IsWorldReady || _ruleEngine is null || _stateReader is null)
             return;
 
+        _aiCache.Clear();
         var (_, tips, _, npcs) = CaptureFullSnapshot();
         var tracked = npcs.Where(n => n.IsTracked || n.IsBirthdayToday).ToList();
         _hasSpecialAlertToday = _ruleEngine.HasSpecialAlert(tips, tracked);
@@ -154,6 +156,7 @@ public sealed class ModEntry : Mod
 
     private void OnReturnedToTitle(object? sender, ReturnedToTitleEventArgs e)
     {
+        _aiCache.Clear();
         _pendingMorningPopup = false;
         _morningDelayTicks = 0;
         _hasSpecialAlertToday = false;
@@ -336,7 +339,8 @@ public sealed class ModEntry : Mod
             () => ReloadAssets(logResult: false),
             SaveConfig,
             CaptureFullSnapshot,
-            _aiClient);
+            _aiClient,
+            _aiCache);
     }
 
     private (DayContextSnapshot ctx, IReadOnlyList<ProgressiveTip> tips, List<QuestAdvice> quests, List<NpcProfile> npcs) CaptureFullSnapshot()

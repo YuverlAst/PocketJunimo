@@ -111,6 +111,14 @@ public sealed class NpcProfile
     public int GiftsThisWeek { get; set; }
     public string CurrentLocationInternalName { get; set; } = "";
     public string CurrentLocationName { get; set; } = "";
+    /// <summary>玩家当前走到该 NPC 所在位置是否能进门见到 TA。</summary>
+    public bool CanMeetNow { get; set; } = true;
+    /// <summary>当前门禁/好感拦截原因（如：需≥2心且10:00开门 / 09:00开门 / 周三休店）。</summary>
+    public string AccessBlockReason { get; set; } = "";
+    /// <summary>当前不可进时，最早可接触的时间与地点提示（如：12:00去煤矿森林可遇）。</summary>
+    public string EarliestMeetHint { get; set; } = "";
+    /// <summary>今天剩余时间内是否完全无法接触（例如雨天待在未满2心的独居小屋里）。</summary>
+    public bool IsUnreachableToday { get; set; }
     public string NextScheduleWindow { get; set; } = "";
     public string ScheduleSummaryLevel1 { get; set; } = "";
     public string ScheduleDetailLevel2 { get; set; } = "";

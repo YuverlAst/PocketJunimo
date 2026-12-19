@@ -520,6 +520,119 @@ public sealed class AdvisorCoreTests
         Assert.Contains("[慎送:伐木秘事-技能书]", tradePrompt);
     }
 
+    [Fact]
+    public void LocationAccessEvaluator_BlocksLeahHouseBelowTwoHeartsAndFindsOutdoorMeetWindow()
+    {
+        // 复现用户实测场景：09:10 莉亚在莉亚小屋，玩家 1 心，12:00 出门去煤矿森林
+        var stops = new List<ScheduleStop>
+        {
+            new(1200, "Forest", "煤矿森林"),
+            new(1600, "Saloon", "星之果实餐吧")
+        };
+
+        var blocked = LocationAccessEvaluator.EvaluateNpcMeetability(
+            "LeahHouse",
+            currentTimeOfDay: 910,
+            dayOfMonth: 7,
+            isRaining: false,
+            npcFriendshipHearts: 1,
+            stops);
+
+        Assert.False(blocked.CanMeetNow);
+        Assert.False(blocked.IsUnreachableToday);
+        Assert.Contains("2心", blocked.BlockReason);
+        Assert.Contains("12:00去煤矿森林可遇", blocked.EarliestMeetHint);
+
+        // 雨天不出门且未满2心 -> 今日不可见
+        var unreachable = LocationAccessEvaluator.EvaluateNpcMeetability(
+            "LeahHouse",
+            currentTimeOfDay: 910,
+            dayOfMonth: 7,
+            isRaining: true,
+            npcFriendshipHearts: 1,
+            Array.Empty<ScheduleStop>());
+        Assert.False(unreachable.CanMeetNow);
+        Assert.True(unreachable.IsUnreachableToday);
+        Assert.Contains("今日不出门", unreachable.EarliestMeetHint);
+
+        // 满2心且过了10:00 -> 可进屋
+        var openForFriend = LocationAccessEvaluator.EvaluateNpcMeetability(
+            "LeahHouse",
+            currentTimeOfDay: 1010,
+            dayOfMonth: 7,
+            isRaining: false,
+            npcFriendshipHearts: 2,
+            stops);
+        Assert.True(openForFriend.CanMeetNow);
+
+        // 皮埃尔周三休店（社区中心未完成 vs 已完成）
+        var wedClosed = LocationAccessEvaluator.EvaluateLocationAccess("SeedShop", 1000, dayOfMonth: 3, false, 0, new WorldUnlockFlags { IsCommunityCenterComplete = false });
+        Assert.False(wedClosed.CanEnter);
+        Assert.Contains("周三", wedClosed.BlockReason);
+
+        var wedOpen = LocationAccessEvaluator.EvaluateLocationAccess("SeedShop", 1000, dayOfMonth: 3, false, 0, new WorldUnlockFlags { IsCommunityCenterComplete = true });
+        Assert.True(wedOpen.CanEnter);
+    }
+
+    [Fact]
+    public void AdvisorSessionCache_PersistsWithinSameDayAndClearsOnNextDay()
+    {
+        var cache = new AdvisorSessionCache();
+        var day7 = new DayContextSnapshot { Year = 1, Season = "summer", DayOfMonth = 7 };
+        var day8 = new DayContextSnapshot { Year = 1, Season = "summer", DayOfMonth = 8 };
+
+        cache.EnsureDay(day7);
+        Assert.True(cache.TryBeginLoading(AiPromptPreset.TodayRoute));
+        Assert.False(cache.TryBeginLoading(AiPromptPreset.PriorityAndBundle)); // 加载中防重入
+        cache.CompleteLoading(AiPromptPreset.TodayRoute, true, "09:10 先去镇广场", 910, "煤矿森林");
+
+        Assert.True(cache.TryGet(AiPromptPreset.TodayRoute, out var cached));
+        Assert.Equal("09:10 先去镇广场", cached!.Text);
+        Assert.Equal(910, cached.GeneratedTimeOfDay);
+        Assert.Equal(AiPromptPreset.TodayRoute, cache.GetLastViewed()!.Preset);
+
+        // 同日重新打开手机依然常驻
+        cache.EnsureDay(day7);
+        Assert.NotNull(cache.GetLastViewed());
+
+        // 跨天自动失效清空
+        cache.EnsureDay(day8);
+        Assert.Null(cache.GetLastViewed());
+        Assert.False(cache.TryGet(AiPromptPreset.TodayRoute, out _));
+    }
+
+    [Fact]
+    public void PromptContextBuilder_MarksBlockedIndoorNpcAndEnforcesTimedSteps()
+    {
+        var ctx = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "summer",
+            DayOfMonth = 7,
+            TimeOfDay = 910,
+            CurrentLocationInternalName = "Forest",
+            CurrentLocationName = "煤矿森林"
+        };
+
+        var leah = new NpcProfile
+        {
+            DisplayName = "莉亚",
+            IsTracked = true,
+            CanGiftToday = true,
+            CanMeetNow = false,
+            AccessBlockReason = "需≥2心且10:00开门",
+            EarliestMeetHint = "12:00去煤矿森林可遇",
+            CurrentLocationInternalName = "LeahHouse",
+            CurrentLocationName = "莉亚小屋",
+            BackpackGifts = new List<GiftMatchItem> { new() { DisplayName = "黄水仙", IsLoved = false, SourceLabel = "背包" } }
+        };
+
+        string prompt = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.TodayRoute, ctx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), new[] { leah });
+        Assert.Contains("[不可进:需≥2心且10:00开门，12:00去煤矿森林可遇]", prompt);
+        Assert.Contains("每步必须以具体游戏参考时间开头", prompt);
+        Assert.Contains("严禁安排去标有[不可进]的室内地点", prompt);
+    }
+
     private sealed class StubHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;

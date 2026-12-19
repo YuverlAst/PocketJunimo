@@ -45,7 +45,7 @@ public static class PromptContextBuilder
             AppendSpecialDayFlags(sb, ctx);
             AppendFocusNpcs(sb, ctx, trackedNpcs, includeSchedule: true);
             AppendTopQuests(sb, quests, maxCount: 2);
-            sb.AppendLine("【本次聚焦：今日顺路动线】按时间先后给 2~3 步顺路安排（现在 -> 09:00后 -> 收尾），围绕今日主轴避免空跑折返。周初不顺路或无合适日常礼可跳过，周五/周六优先补满额度；用无冲突日常礼串送同方向 NPC，出门前一句提醒拿哪些礼并避开慎送品。只讲路线与时机。");
+            sb.AppendLine("【本次聚焦：今日顺路动线】请输出 2~3 步，每步必须以具体游戏参考时间开头（如 09:10 / 09:40 / 10:20），围绕今日主轴避免空跑折返。硬规矩：严禁安排去标有[不可进]的室内地点（必须等其标注的可遇时间再顺路，或直接跳过）；周初不顺路或无合适日常礼可跳过，周五/周六优先补满；用无冲突日常礼串送同方向 NPC 并避开慎送品。只讲时间、路线与拿礼。");
         }
         else if (preset == AiPromptPreset.PriorityAndBundle)
         {
@@ -188,10 +188,21 @@ public static class PromptContextBuilder
                 : $"本周{Math.Min(npc.GiftsThisWeek, 2)}/2";
             if (includeSchedule)
             {
-                string roomHint = npc.FriendshipHearts < 2 ? "，<2心不可进卧室" : "";
-                int travelMins = TravelTimeEstimator.EstimateMinutes(ctx.CurrentLocationInternalName, npc.CurrentLocationInternalName, ctx.HasHorse);
-                string schedPart = string.IsNullOrWhiteSpace(npc.NextScheduleWindow) ? "" : $"，后续:{npc.NextScheduleWindow}";
-                sb.AppendLine($"- {npc.DisplayName}{bday}({weekQuota})：现于{npc.CurrentLocationName}(约{travelMins}分{roomHint}){schedPart}，可送:{readyGift}");
+                if (!npc.CanMeetNow)
+                {
+                    string meetInfo = string.IsNullOrWhiteSpace(npc.EarliestMeetHint)
+                        ? "暂不可见"
+                        : npc.EarliestMeetHint;
+                    sb.AppendLine($"- {npc.DisplayName}{bday}({weekQuota})：现于{npc.CurrentLocationName}[不可进:{npc.AccessBlockReason}，{meetInfo}]，可送:{readyGift}");
+                }
+                else
+                {
+                    string roomHint = npc.FriendshipHearts < 2 ? "，<2心不可进卧室" : "";
+                    int travelMins = TravelTimeEstimator.EstimateMinutes(ctx.CurrentLocationInternalName, npc.CurrentLocationInternalName, ctx.HasHorse);
+                    string distText = travelMins <= 0 ? "同区域" : $"约{travelMins}分";
+                    string schedPart = string.IsNullOrWhiteSpace(npc.NextScheduleWindow) ? "" : $"，后续:{npc.NextScheduleWindow}";
+                    sb.AppendLine($"- {npc.DisplayName}{bday}({weekQuota})：现于{npc.CurrentLocationName}({distText}{roomHint}){schedPart}，可送:{readyGift}");
+                }
             }
             else
             {

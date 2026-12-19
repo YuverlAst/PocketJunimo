@@ -38,6 +38,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
     private readonly Action _saveConfig;
     private readonly Func<(DayContextSnapshot ctx, IReadOnlyList<ProgressiveTip> tips, List<QuestAdvice> quests, List<NpcProfile> npcs)> _refreshProvider;
     private readonly MultiModelAiClient _aiClient;
+    private readonly AdvisorSessionCache _aiCache;
 
     private DayContextSnapshot _dayCtx;
     private IReadOnlyList<ProgressiveTip> _tips;
@@ -70,8 +71,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
     private Rectangle _viewportRect;
 
     private readonly object _aiLock = new();
-    private bool _aiLoading;
-    private string _aiResponseText = "选一个你想问的方向，参谋会结合眼下农场情况给几句简短建议。";
+    private string _aiTransientNotice = "";
+    private string _aiDefaultHint = "选一个你想问的方向，参谋会结合眼下农场情况给几句简短建议。";
 
     private static readonly string[] TabLabels = { "今日", "任务", "人物", "参谋" };
     private static readonly RasterizerState ScissorRasterizer = new() { ScissorTestEnable = true };
@@ -82,7 +83,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
         Action reloadTheme,
         Action saveConfig,
         Func<(DayContextSnapshot ctx, IReadOnlyList<ProgressiveTip> tips, List<QuestAdvice> quests, List<NpcProfile> npcs)> refreshProvider,
-        MultiModelAiClient aiClient)
+        MultiModelAiClient aiClient,
+        AdvisorSessionCache aiCache)
     {
         _config = config;
         _theme = theme;
@@ -90,15 +92,16 @@ public sealed class PocketPhoneMenu : IClickableMenu
         _saveConfig = saveConfig;
         _refreshProvider = refreshProvider;
         _aiClient = aiClient;
+        _aiCache = aiCache;
 
         if (!_config.AiEnabled)
         {
-            _aiResponseText = "深度参谋已在设置中关闭；今日、任务与人物三页的全部本地功能仍可照常使用。";
+            _aiDefaultHint = "深度参谋已在设置中关闭；今日、任务与人物三页的全部本地功能仍可照常使用。";
         }
         else if (string.IsNullOrWhiteSpace(_config.AiApiKey) &&
                  !string.Equals(_config.AiProvider, "Ollama", StringComparison.OrdinalIgnoreCase))
         {
-            _aiResponseText = "尚未填写参谋密钥：可在主菜单 Mod 设置中填入，或运行 Mod 目录下的「一键安装与配置」向导；前三个页签全部功能均免费离线可用。";
+            _aiDefaultHint = "尚未填写参谋密钥：可在主菜单 Mod 设置中填入，或运行 Mod 目录下的「一键安装与配置」向导；前三个页签全部功能均免费离线可用。";
         }
 
         var snap = _refreshProvider();
@@ -106,6 +109,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
         _tips = snap.tips;
         _quests = snap.quests;
         _npcs = snap.npcs;
+        _aiCache.EnsureDay(_dayCtx);
 
         RecalculateLayout();
     }
@@ -460,29 +464,41 @@ public sealed class PocketPhoneMenu : IClickableMenu
             _scrollOffset = Math.Min(_maxScroll, _scrollOffset + (selectedBounds.Bottom - _viewportRect.Bottom + 12));
     }
 
-    private void TriggerAiAdvisor(AiPromptPreset preset)
+    private void TriggerAiAdvisor(AiPromptPreset preset, bool forceRefresh = false)
     {
-        lock (_aiLock)
+        RefreshLiveState();
+        _aiCache.EnsureDay(_dayCtx);
+
+        // 若当天已有该方向缓存且当前正在查看其他方向，先 0 Token 秒切回来看；再点一次或强制刷新才重新请求
+        if (!forceRefresh &&
+            _aiCache.TryGet(preset, out _) &&
+            _aiCache.GetLastViewedPreset() != preset)
         {
-            if (_aiLoading)
-                return;
-            _aiLoading = true;
-            _aiResponseText = "正在翻看农场近况，稍候片刻…";
+            _aiCache.SetLastViewedPreset(preset);
+            lock (_aiLock)
+                _aiTransientNotice = "";
+            Game1.playSound("smallSelect");
+            return;
         }
 
-        Game1.playSound("smallSelect");
-        RefreshLiveState();
+        if (!_aiCache.TryBeginLoading(preset))
+            return;
 
+        lock (_aiLock)
+            _aiTransientNotice = "正在翻看农场近况，稍候片刻…";
+
+        Game1.playSound("smallSelect");
+
+        int reqTime = _dayCtx.TimeOfDay;
+        string reqLoc = _dayCtx.CurrentLocationName;
         string userPrompt = PromptContextBuilder.BuildUserPrompt(preset, _dayCtx, _tips, _quests, _npcs);
 
         _ = Task.Run(async () =>
         {
             var result = await _aiClient.AskAsync(_config, PromptContextBuilder.SystemPrompt, userPrompt).ConfigureAwait(false);
+            _aiCache.CompleteLoading(preset, result.Success, result.Text, reqTime, reqLoc);
             lock (_aiLock)
-            {
-                _aiLoading = false;
-                _aiResponseText = result.Text;
-            }
+                _aiTransientNotice = result.Success ? "" : result.Text;
         });
     }
 
@@ -906,6 +922,17 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 ColorRole = "primary"
             });
 
+            if (!npc.CanMeetNow && !string.IsNullOrWhiteSpace(npc.AccessBlockReason))
+            {
+                string meetPart = string.IsNullOrWhiteSpace(npc.EarliestMeetHint) ? "" : $"（{npc.EarliestMeetHint}）";
+                blocks.Add(new TextBlockSpec
+                {
+                    Text = $"当前不可进：{npc.AccessBlockReason}{meetPart}",
+                    Scale = m.BodyScale,
+                    ColorRole = "alert"
+                });
+            }
+
             string bpText = npc.BackpackGifts.Count > 0
                 ? "背包可送：" + string.Join("、", npc.BackpackGifts.Take(4).Select(FormatGiftMatch))
                 : "背包可送：无";
@@ -982,13 +1009,14 @@ public sealed class PocketPhoneMenu : IClickableMenu
         var m = _theme.Metrics;
         TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
 
-        string responseText;
-        bool isLoading;
+        _aiCache.EnsureDay(_dayCtx);
+        var (isLoading, loadingPreset) = _aiCache.GetLoadingState();
+        var activeAdvice = _aiCache.GetLastViewed();
+        var activePreset = _aiCache.GetLastViewedPreset();
+
+        string transientNotice;
         lock (_aiLock)
-        {
-            responseText = _aiResponseText;
-            isLoading = _aiLoading;
-        }
+            transientNotice = _aiTransientNotice;
 
         var presets = new (AiPromptPreset preset, string title)[]
         {
@@ -1000,9 +1028,21 @@ public sealed class PocketPhoneMenu : IClickableMenu
         foreach (var (preset, title) in presets)
         {
             bool selected = _cards.Count == _selectedIndex;
+            bool hasCache = _aiCache.TryGet(preset, out var cachedItem);
+            bool isCurrent = activePreset == preset && hasCache;
+            string btnTitle;
+            if (isLoading && loadingPreset == preset)
+                btnTitle = $"思索中 · {title}";
+            else if (isCurrent)
+                btnTitle = $"> {title}（再点按当前时间重算）";
+            else if (hasCache && cachedItem is not null)
+                btnTitle = $"> {title}（{AdvisorRuleEngine.FormatTime(cachedItem.GeneratedTimeOfDay)}已生成）";
+            else
+                btnTitle = $"> {title}";
+
             var spec = new CardSpec
             {
-                Title = isLoading ? $"思索中 · {title}" : $"> {title}"
+                Title = btnTitle
             };
 
             var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
@@ -1013,19 +1053,43 @@ public sealed class PocketPhoneMenu : IClickableMenu
             {
                 Id = $"ai:{capturedPreset}",
                 Bounds = TextWrapHelper.ToXnaRect(layout.CardBounds),
-                PrimaryAction = () => TriggerAiAdvisor(capturedPreset)
+                PrimaryAction = () => TriggerAiAdvisor(capturedPreset, forceRefresh: false),
+                SecondaryAction = () => TriggerAiAdvisor(capturedPreset, forceRefresh: true)
             });
 
             y += layout.CardBounds.Height + 6;
         }
 
-        // 回复展示卡
+        // 回复展示卡：常驻展示当日上次生成的建议，标注生成时间与方向
+        string replyTitle = "参谋建议";
+        string replyBody;
+        if (!string.IsNullOrWhiteSpace(transientNotice))
+        {
+            replyBody = transientNotice;
+        }
+        else if (activeAdvice is not null)
+        {
+            string presetLabel = activeAdvice.Preset switch
+            {
+                AiPromptPreset.TodayRoute => "顺路动线",
+                AiPromptPreset.PriorityAndBundle => "近期防错过",
+                AiPromptPreset.DecisionTradeoff => "资源取舍",
+                _ => "参谋建议"
+            };
+            replyTitle = $"{presetLabel} · {AdvisorRuleEngine.FormatTime(activeAdvice.GeneratedTimeOfDay)}生成";
+            replyBody = activeAdvice.Text;
+        }
+        else
+        {
+            replyBody = _aiDefaultHint;
+        }
+
         var replySpec = new CardSpec
         {
-            Title = "参谋建议",
+            Title = replyTitle,
             BodyBlocks = new List<TextBlockSpec>
             {
-                new() { Text = responseText, Scale = m.BodyScale, ColorRole = "primary" }
+                new() { Text = replyBody, Scale = m.BodyScale, ColorRole = "primary" }
             }
         };
         var replyLayout = CardLayoutEngine.LayoutCard(replySpec, x, y, w, m, Measure);

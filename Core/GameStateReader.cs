@@ -311,6 +311,9 @@ public sealed class GameStateReader
 
         string curSeason = dayCtx?.Season ?? Game1.currentSeason ?? "spring";
         int curDay = dayCtx?.DayOfMonth ?? Game1.dayOfMonth;
+        int curTime = dayCtx?.TimeOfDay ?? Game1.timeOfDay;
+        bool isRaining = dayCtx?.IsRaining ?? Game1.isRaining;
+        var unlocks = CaptureWorldUnlockFlags();
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Utility.ForEachCharacter(npc =>
@@ -335,7 +338,16 @@ public sealed class GameStateReader
                 canGiftToday = fs.GiftsToday == 0 && (isBirthday || fs.GiftsThisWeek < 2);
             }
             var (schedL1, schedL2) = BuildNpcScheduleInfo(npc);
-            string nextWindow = BuildUpcomingScheduleWindow(npc, Game1.timeOfDay);
+            string nextWindow = BuildUpcomingScheduleWindow(npc, curTime);
+            var upcomingStops = ExtractUpcomingScheduleStops(npc, curTime);
+            var meetability = LocationAccessEvaluator.EvaluateNpcMeetability(
+                npc.currentLocation?.Name,
+                curTime,
+                curDay,
+                isRaining,
+                hearts,
+                upcomingStops,
+                unlocks);
 
             var profile = new NpcProfile
             {
@@ -349,6 +361,10 @@ public sealed class GameStateReader
                 GiftsThisWeek = giftsThisWeek,
                 CurrentLocationInternalName = npc.currentLocation?.Name ?? "",
                 CurrentLocationName = LocationNameMapper.GetReadableName(npc.currentLocation?.Name, npc.currentLocation),
+                CanMeetNow = meetability.CanMeetNow,
+                AccessBlockReason = meetability.BlockReason,
+                EarliestMeetHint = meetability.EarliestMeetHint,
+                IsUnreachableToday = meetability.IsUnreachableToday,
                 NextScheduleWindow = nextWindow,
                 ScheduleSummaryLevel1 = schedL1,
                 ScheduleDetailLevel2 = schedL2
@@ -449,6 +465,40 @@ public sealed class GameStateReader
             .ToList();
 
         return upcoming.Count > 0 ? string.Join(" -> ", upcoming) : "今日后续无移动";
+    }
+
+    private static List<ScheduleStop> ExtractUpcomingScheduleStops(NPC npc, int currentTimeOfDay)
+    {
+        if (npc.Schedule is null || npc.Schedule.Count == 0)
+            return new List<ScheduleStop>();
+
+        return npc.Schedule
+            .Where(kv => kv.Key >= currentTimeOfDay && kv.Value is not null)
+            .OrderBy(kv => kv.Key)
+            .Select(kv => new ScheduleStop(
+                kv.Key,
+                kv.Value.targetLocationName ?? "",
+                LocationNameMapper.GetReadableName(kv.Value.targetLocationName)))
+            .ToList();
+    }
+
+    private static WorldUnlockFlags CaptureWorldUnlockFlags()
+    {
+        try
+        {
+            return new WorldUnlockFlags
+            {
+                HasTownKey = Game1.player.HasTownKey,
+                IsCommunityCenterComplete = Game1.MasterPlayer.hasCompletedCommunityCenter(),
+                HasRustyKey = Game1.player.hasRustyKey,
+                HasBusUnlocked = Game1.MasterPlayer.mailReceived.Contains("ccVault"),
+                HasIslandUnlocked = Game1.MasterPlayer.mailReceived.Contains("willyBoatFixed")
+            };
+        }
+        catch
+        {
+            return new WorldUnlockFlags();
+        }
     }
 
     private static void PopulateNpcGifts(
