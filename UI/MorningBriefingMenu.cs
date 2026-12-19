@@ -8,7 +8,7 @@ using StardewValley.Menus;
 namespace PelicanPocket.UI;
 
 /// <summary>
-/// 起床淡入的极简「晨间推送卡片」（星露谷原版木纹羊皮纸风格，动态布局零越界）。
+/// 起床自动淡入的「像素手机晨间锁屏推送」（与主界面 100% 同款炭灰金属像素机身）。
 /// </summary>
 public sealed class MorningBriefingMenu : IClickableMenu
 {
@@ -78,11 +78,11 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
     private void UpdateButtons()
     {
-        int innerLeft = this.xPositionOnScreen + 24;
-        int innerW = this.width - 48;
-        int btnH = 40;
-        int btnY = this.yPositionOnScreen + this.height - btnH - 24;
-        int gap = 12;
+        int innerLeft = this.xPositionOnScreen + 22;
+        int innerW = this.width - 44;
+        int btnH = 34;
+        int btnY = this.yPositionOnScreen + this.height - 32 - btnH - 10;
+        int gap = 10;
         int halfW = (innerW - gap) / 2;
         _openButton = new Rectangle(innerLeft, btnY, halfW, btnH);
         _closeButton = new Rectangle(innerLeft + halfW + gap, btnY, halfW, btnH);
@@ -239,11 +239,10 @@ public sealed class MorningBriefingMenu : IClickableMenu
         var m = _theme.Metrics;
         TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
 
-        int innerW = this.width - 48;
+        int innerW = this.width - 44;
 
-        // 预先动态计算内容总高度，让晨间卡片紧凑合身不留多余空白
+        // 动态计算内容总高度，让手机锁屏推送紧凑合身
         var cards = new List<(CardLayoutResult layout, bool isAlert)>();
-        int headerLineH = CardLayoutEngine.ComputeLineHeight(m.HeaderScale, m.LineSpacing, Measure);
         int subLineH = CardLayoutEngine.ComputeLineHeight(m.BodyScale, m.LineSpacing, Measure);
 
         string weatherLuck = $"天气：{AdvisorRuleEngine.FormatWeatherZh(_dayCtx)}  |  运势：{AdvisorRuleEngine.FormatLuckLabel(_dayCtx.DailyLuck)}";
@@ -251,7 +250,8 @@ public sealed class MorningBriefingMenu : IClickableMenu
             weatherLuck += $"  |  {_dayCtx.FestivalName}";
         var wlLines = CardLayoutEngine.WrapText(weatherLuck, m.BodyScale, innerW, Measure);
 
-        int cursorOffset = 22 + headerLineH + 4 + wlLines.Count * subLineH + 10;
+        // 26(额头) + 28(状态栏) + 10(上边距)
+        int cursorOffset = 64 + wlLines.Count * subLineH + 10;
 
         foreach (var tip in _tips.Take(2))
         {
@@ -305,7 +305,7 @@ public sealed class MorningBriefingMenu : IClickableMenu
             cursorOffset += npcBlockH + 8;
         }
 
-        int desiredHeight = Math.Min(cursorOffset + 74, Game1.uiViewport.Height - 48);
+        int desiredHeight = Math.Min(cursorOffset + 82, Game1.uiViewport.Height - 48);
         if (this.height != desiredHeight)
         {
             this.height = desiredHeight;
@@ -314,22 +314,24 @@ public sealed class MorningBriefingMenu : IClickableMenu
         }
 
         var outer = new Rectangle(this.xPositionOnScreen, this.yPositionOnScreen, this.width, this.height);
-        // 统一复古木壳掌中宝外观（听筒 + 天气灯 + 底部小圆键）+ 原版圆角木质双按钮
-        _homeButton = TextWrapHelper.DrawPocketShellFrame(b, outer, _dayCtx, _homeHovered);
-        TextWrapHelper.DrawWoodButtonBox(b, _openButton, _focusedButton == 0 ? new Color(255, 244, 210) : new Color(224, 236, 208));
-        TextWrapHelper.DrawWoodButtonBox(b, _closeButton, _focusedButton == 1 ? new Color(255, 244, 210) : new Color(238, 220, 188));
+        var chassis = TextWrapHelper.DrawPixelPhoneChassis(b, outer, _dayCtx, _theme, _homeHovered);
+        _homeButton = chassis.HomeButtonRect;
 
-        // 切换平滑采样绘制缩放中文字体，保证笔画清晰
+        // 底部双按钮像素底座
+        TextWrapHelper.DrawSoftCard(b, _openButton, _focusedButton == 0 ? _theme.AccentGreen : Color.Lerp(_theme.AccentGreen, Color.White, 0.15f), _focusedButton == 0 ? _theme.SelectedBorder : _theme.AccentGreen, _focusedButton == 0 ? 2 : 1);
+        TextWrapHelper.DrawSoftCard(b, _closeButton, _focusedButton == 1 ? _theme.CardSelectedBg : Color.White, _focusedButton == 1 ? _theme.SelectedBorder : _theme.CardBorder, _focusedButton == 1 ? 2 : 1);
+
+        // 切换平滑采样绘制缩放中文字体
         b.End();
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
 
-        int contentX = outer.X + 24;
-        int curY = outer.Y + 22;
+        // 1. 状态栏标题
+        string statusTitle = $"晨间推送 · {AdvisorRuleEngine.FormatSeasonZh(_dayCtx.Season)}{_dayCtx.DayOfMonth}日";
+        var stSz = TextWrapHelper.MeasureGameFont(font, statusTitle, m.CaptionScale);
+        TextWrapHelper.DrawScaledText(b, font, statusTitle, new Vector2(chassis.StatusBarRect.X + 8, chassis.StatusBarRect.Center.Y - stSz.Height / 2f), _theme.StatusBarText, m.CaptionScale);
 
-        // 1. 标题与日期
-        string title = $"晨间简报 · 第{_dayCtx.Year}年 {AdvisorRuleEngine.FormatSeasonZh(_dayCtx.Season)}{_dayCtx.DayOfMonth}日";
-        TextWrapHelper.DrawScaledText(b, font, title, new Vector2(contentX, curY), _theme.HeaderText, m.HeaderScale);
-        curY += headerLineH + 2;
+        int contentX = outer.X + 22;
+        int curY = chassis.StatusBarRect.Bottom + 8;
 
         // 2. 天气与运势
         foreach (string line in wlLines)
@@ -337,17 +339,16 @@ public sealed class MorningBriefingMenu : IClickableMenu
             TextWrapHelper.DrawScaledText(b, font, line, new Vector2(contentX, curY), _theme.TextMuted, m.BodyScale);
             curY += subLineH;
         }
-        b.Draw(Game1.staminaRect, new Rectangle(contentX, curY + 2, innerW, 2), _theme.CardDivider);
-        curY += 10;
+        b.Draw(Game1.staminaRect, new Rectangle(contentX, curY + 2, innerW, 1), _theme.CardDivider);
 
-        // 3. 精简提示卡片（无生硬嵌套黑框）
+        // 3. 精简纯净白卡片
         foreach (var (laid, isAlert) in cards)
         {
             if (outer.Y + laid.CardBounds.Bottom > _openButton.Y - 8)
                 break;
 
             var cardRect = new Rectangle(contentX, outer.Y + laid.CardBounds.Y, innerW, laid.CardBounds.Height);
-            TextWrapHelper.DrawSoftCard(b, cardRect, _theme.CardBg, isAlert ? _theme.AccentAlert : null, 2);
+            TextWrapHelper.DrawSoftCard(b, cardRect, _theme.CardBg, isAlert ? _theme.AccentAlert : _theme.CardBorder, 1);
 
             DrawOffsetBlock(b, font, laid.TitleBlock, contentX, outer.Y, isAlert ? _theme.AccentAlert : _theme.AccentGreen);
             foreach (var body in laid.BodyBlocks)
@@ -368,7 +369,7 @@ public sealed class MorningBriefingMenu : IClickableMenu
             }
         }
 
-        // 5. 意向人物摘要（支持点击或手柄 LB/RB 原地切换多位关注 NPC）
+        // 5. 意向人物摘要（点击或手柄 LB/RB 原地切换）
         _npcLineBounds = Rectangle.Empty;
         if (npcLines is not null && outer.Y + npcOffsetY + 20 < _openButton.Y)
         {
@@ -385,8 +386,8 @@ public sealed class MorningBriefingMenu : IClickableMenu
             }
         }
 
-        // 6. 底部按钮文字（木质按钮底座已在上方 PointClamp 阶段绘制）
-        DrawButtonLabel(b, font, _openButton, Game1.options.gamepadControls ? "[A] 打开掌中宝" : "打开掌中宝", _focusedButton == 0 ? _theme.AccentGreen : _theme.TextPrimary, m.BodyScale);
+        // 6. 底部按钮文字
+        DrawButtonLabel(b, font, _openButton, Game1.options.gamepadControls ? "[A] 打开掌中宝" : "打开掌中宝", Color.White, m.BodyScale);
         DrawButtonLabel(b, font, _closeButton, Game1.options.gamepadControls ? "[B] 收起" : "收起 (ESC)", _theme.TextPrimary, m.BodyScale);
 
         b.End();

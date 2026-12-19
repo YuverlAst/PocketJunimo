@@ -36,22 +36,30 @@ public sealed class PhoneTheme
 {
     public ThemeMetrics Metrics { get; private set; } = new();
 
-    public Color ScreenBg => GetColor("screenBg", new Color(246, 230, 200));
-    public Color CardBg => GetColor("cardBg", new Color(236, 217, 182));
-    public Color CardSelectedBg => GetColor("cardSelectedBg", new Color(255, 245, 220));
-    public Color CardDivider => GetColor("cardDivider", new Color(213, 186, 142));
-    public Color TabActiveBg => GetColor("tabActiveBg", new Color(246, 230, 200));
-    public Color TabInactiveBg => GetColor("tabInactiveBg", new Color(201, 165, 116));
-    public Color TabBorder => GetColor("tabBorder", new Color(124, 82, 48));
-    public Color SelectedBorder => GetColor("selectedBorder", new Color(198, 123, 40));
-    public Color TextPrimary => GetColor("textPrimary", new Color(61, 38, 24));
-    public Color TextMuted => GetColor("textMuted", new Color(125, 93, 65));
-    public Color AccentGreen => GetColor("accentGreen", new Color(58, 110, 67));
-    public Color AccentBlue => GetColor("accentBlue", new Color(53, 92, 128));
-    public Color AccentAlert => GetColor("accentAlert", new Color(168, 66, 42));
-    public Color AccentGold => GetColor("accentGold", new Color(181, 120, 30));
-    public Color HeaderText => GetColor("headerText", new Color(61, 38, 24));
-    public Color FooterText => GetColor("footerText", new Color(110, 78, 52));
+    public Color ShellBody => GetColor("shellBody", new Color(46, 51, 61));
+    public Color ShellOutline => GetColor("shellOutline", new Color(21, 24, 31));
+    public Color ShellHighlight => GetColor("shellHighlight", new Color(76, 84, 102));
+    public Color ScreenBezel => GetColor("screenBezel", new Color(27, 31, 39));
+    public Color StatusBarBg => GetColor("statusBarBg", new Color(35, 40, 50));
+    public Color StatusBarText => GetColor("statusBarText", new Color(232, 236, 244));
+    public Color ScreenBg => GetColor("screenBg", new Color(243, 241, 234));
+    public Color CardBg => GetColor("cardBg", Color.White);
+    public Color CardSelectedBg => GetColor("cardSelectedBg", new Color(251, 246, 228));
+    public Color CardBorder => GetColor("cardBorder", new Color(221, 216, 203));
+    public Color CardDivider => GetColor("cardDivider", new Color(226, 221, 208));
+    public Color TabBarBg => GetColor("tabBarBg", new Color(233, 230, 221));
+    public Color TabActiveBg => GetColor("tabActiveBg", Color.White);
+    public Color TabInactiveBg => GetColor("tabInactiveBg", new Color(233, 230, 221));
+    public Color TabBorder => GetColor("tabBorder", new Color(201, 195, 180));
+    public Color SelectedBorder => GetColor("selectedBorder", new Color(201, 138, 46));
+    public Color TextPrimary => GetColor("textPrimary", new Color(37, 42, 52));
+    public Color TextMuted => GetColor("textMuted", new Color(107, 114, 128));
+    public Color AccentGreen => GetColor("accentGreen", new Color(47, 122, 74));
+    public Color AccentBlue => GetColor("accentBlue", new Color(46, 102, 153));
+    public Color AccentAlert => GetColor("accentAlert", new Color(194, 69, 51));
+    public Color AccentGold => GetColor("accentGold", new Color(184, 123, 30));
+    public Color HeaderText => GetColor("headerText", new Color(232, 236, 244));
+    public Color FooterText => GetColor("footerText", new Color(156, 163, 178));
 
     private readonly Dictionary<string, Color> _parsedColors = new(StringComparer.OrdinalIgnoreCase);
 

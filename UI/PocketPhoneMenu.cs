@@ -65,6 +65,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
     private readonly Rectangle[] _tabRects = new Rectangle[4];
     private Rectangle _closeBtnRect;
     private Rectangle _homeBtnRect;
+    private Rectangle _statusBarRect;
+    private Rectangle _tabBarRect;
     private Rectangle _viewportRect;
 
     private readonly object _aiLock = new();
@@ -105,14 +107,13 @@ public sealed class PocketPhoneMenu : IClickableMenu
         int vh = Game1.uiViewport.Height;
 
         var font = Game1.smallFont;
-        int headerH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "中", m.HeaderScale).Height);
-        int tabH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "今日", m.TabScale).Height) + 16;
-        int footerH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "中", m.CaptionScale).Height) + 12;
-        int chromeHeight = 22 + headerH + 8 + tabH + 8 + 20 + footerH;
+        int tabH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "今日", m.TabScale).Height) + 14;
+        // 26(额头) + 28(状态栏) + tabH(底部手机导航栏) + 32(下巴Home键)
+        int chromeHeight = 26 + 28 + tabH + 32;
 
         int maxPanelH = Math.Min(m.PanelMaxHeight, vh - 48);
         int targetH = desiredContentHeight.HasValue
-            ? Math.Clamp(chromeHeight + desiredContentHeight.Value, Math.Min(300, maxPanelH), maxPanelH)
+            ? Math.Clamp(chromeHeight + desiredContentHeight.Value, Math.Min(330, maxPanelH), maxPanelH)
             : maxPanelH;
 
         this.width = Math.Min(m.PanelWidth, vw - 40);
@@ -123,20 +124,23 @@ public sealed class PocketPhoneMenu : IClickableMenu
             : marginX;
         this.yPositionOnScreen = Math.Max(24, (vh - this.height) / 2);
 
-        int innerX = this.xPositionOnScreen + 22;
-        int innerW = this.width - 44;
+        int screenX = this.xPositionOnScreen + 12;
+        int screenY = this.yPositionOnScreen + 26;
+        int screenW = this.width - 24;
+        int screenH = this.height - 58;
 
-        _closeBtnRect = new Rectangle(this.xPositionOnScreen + this.width - 50, this.yPositionOnScreen + 17, 32, 32);
+        _statusBarRect = new Rectangle(screenX, screenY, screenW, 28);
+        _closeBtnRect = new Rectangle(_statusBarRect.Right - 24, _statusBarRect.Y + 4, 20, 20);
 
-        int tabY = this.yPositionOnScreen + 22 + headerH + 8;
-        int tabGap = 4;
-        int tabW = (innerW - tabGap * 3) / 4;
+        _tabBarRect = new Rectangle(screenX, screenY + screenH - tabH, screenW, tabH);
+        int tabW = screenW / 4;
         for (int i = 0; i < 4; i++)
-            _tabRects[i] = new Rectangle(innerX + i * (tabW + tabGap), tabY, tabW, tabH);
+        {
+            int w = i == 3 ? (screenW - tabW * 3) : tabW;
+            _tabRects[i] = new Rectangle(screenX + i * tabW, _tabBarRect.Y, w, tabH);
+        }
 
-        int viewTop = tabY + tabH + 8;
-        int viewBottom = this.yPositionOnScreen + this.height - 20 - footerH;
-        _viewportRect = new Rectangle(innerX, viewTop, innerW, Math.Max(120, viewBottom - viewTop));
+        _viewportRect = new Rectangle(screenX, _statusBarRect.Bottom, screenW, Math.Max(120, _tabBarRect.Y - _statusBarRect.Bottom));
     }
 
     public override void gameWindowSizeChanged(Rectangle oldBounds, Rectangle newBounds)
@@ -394,35 +398,54 @@ public sealed class PocketPhoneMenu : IClickableMenu
         var m = _theme.Metrics;
         var outer = new Rectangle(this.xPositionOnScreen, this.yPositionOnScreen, this.width, this.height);
 
-        // 1. 统一复古木壳掌中宝框架（听筒 + 天气灯 + 底部 Home 键）+ 关闭叉号 + 4 个原版圆角木质标签底座与原生像素图标（均在 PointClamp 下锐利绘制）
-        _homeBtnRect = TextWrapHelper.DrawPocketShellFrame(b, outer, _dayCtx, _homeHovered);
-        TextWrapHelper.DrawStardewCloseButton(b, _closeBtnRect, _closeHovered);
+        // 1. 炭灰金属 16-bit 像素手机外壳（听筒 + 镜头 + 天气灯 + 状态栏信号与体力电量 + 侧键 + 底部 Home 键）
+        var chassis = TextWrapHelper.DrawPixelPhoneChassis(b, outer, _dayCtx, _theme, _homeHovered);
+        _homeBtnRect = chassis.HomeButtonRect;
+        TextWrapHelper.DrawStatusCloseIcon(b, _closeBtnRect, _closeHovered);
+
+        // 2. 底部手机导航栏（Bottom Tab Bar）底色 + 4 颗星露谷原生像素图标（PointClamp 锐利绘制）
+        b.Draw(Game1.staminaRect, _tabBarRect, _theme.TabBarBg);
+        b.Draw(Game1.staminaRect, new Rectangle(_tabBarRect.X, _tabBarRect.Y, _tabBarRect.Width, 1), _theme.TabBorder);
 
         var tabIcons = new[] { PocketTabIcon.Today, PocketTabIcon.Quests, PocketTabIcon.Npcs, PocketTabIcon.Advisor };
         int[] tabTextX = new int[4];
         for (int i = 0; i < 4; i++)
         {
             bool active = (int)_activeTab == i;
-            Color tabTint = active ? new Color(255, 246, 224) : new Color(214, 184, 142);
-            TextWrapHelper.DrawWoodButtonBox(b, _tabRects[i], tabTint);
+            if (active)
+            {
+                b.Draw(Game1.staminaRect, _tabRects[i], _theme.TabActiveBg);
+                b.Draw(Game1.staminaRect, new Rectangle(_tabRects[i].X, _tabRects[i].Y, _tabRects[i].Width, 3), _theme.SelectedBorder);
+            }
+            if (i > 0)
+                b.Draw(Game1.staminaRect, new Rectangle(_tabRects[i].X, _tabRects[i].Y + 6, 1, _tabRects[i].Height - 12), _theme.TabBorder * 0.6f);
 
             var labelSz = TextWrapHelper.MeasureGameFont(font, TabLabels[i], m.TabScale);
             int iconEstW = i == 1 ? 8 : 16;
             int totalW = iconEstW + 4 + (int)Math.Ceiling(labelSz.Width);
             int startX = _tabRects[i].Center.X - totalW / 2;
-            int drawnIconW = TextWrapHelper.DrawTabIcon(b, tabIcons[i], startX, _tabRects[i].Center.Y, active);
+            int drawnIconW = TextWrapHelper.DrawTabIcon(b, tabIcons[i], startX, _tabRects[i].Center.Y + 1, active);
             tabTextX[i] = startX + drawnIconW + 4;
         }
 
-        // 切换平滑采样绘制缩放中文字体，避免点采样丢失汉字笔画
+        // 切换平滑采样绘制缩放中文字体
         b.End();
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
 
-        // 2. 简洁顶部标题栏
-        string title = $"掌中宝 · {AdvisorRuleEngine.FormatSeasonZh(_dayCtx.Season)}{_dayCtx.DayOfMonth}日 {AdvisorRuleEngine.FormatTime(_dayCtx.TimeOfDay)}";
-        TextWrapHelper.DrawScaledText(b, font, title, new Vector2(outer.X + 24, outer.Y + 22), _theme.HeaderText, m.HeaderScale);
+        // 3. 手机状态栏左侧时间/提示
+        string statusText = _toastTicks > 0
+            ? _toastNotice
+            : $"{AdvisorRuleEngine.FormatSeasonZh(_dayCtx.Season)}{_dayCtx.DayOfMonth}日 {AdvisorRuleEngine.FormatTime(_dayCtx.TimeOfDay)}";
+        var stSz = TextWrapHelper.MeasureGameFont(font, statusText, m.CaptionScale);
+        TextWrapHelper.DrawScaledText(
+            b,
+            font,
+            statusText,
+            new Vector2(_statusBarRect.X + 8, _statusBarRect.Center.Y - stSz.Height / 2f),
+            _toastTicks > 0 ? new Color(118, 224, 146) : _theme.StatusBarText,
+            m.CaptionScale);
 
-        // 3. 顶部 4 个扁平 Tab 文字
+        // 4. 底部手机导航栏文字
         for (int i = 0; i < 4; i++)
         {
             bool active = (int)_activeTab == i;
@@ -431,15 +454,12 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 b,
                 font,
                 TabLabels[i],
-                new Vector2(tabTextX[i], _tabRects[i].Center.Y - sz.Height / 2f),
-                active ? _theme.TextPrimary : new Color(102, 70, 42),
+                new Vector2(tabTextX[i], _tabRects[i].Center.Y - sz.Height / 2f + 1),
+                active ? _theme.TextPrimary : _theme.TextMuted,
                 m.TabScale);
         }
 
-        // 4. 内容滚动视口（简洁羊皮纸底色 + 顶部分割线）
-        b.Draw(Game1.staminaRect, _viewportRect, _theme.ScreenBg);
-        b.Draw(Game1.staminaRect, new Rectangle(_viewportRect.X, _viewportRect.Y, _viewportRect.Width, 2), _theme.CardDivider);
-
+        // 5. 清爽滚动内容区
         _cards.Clear();
         int totalHeight = DrawActiveTabContentWithScissor(b, font);
         if (Math.Abs(totalHeight - _lastContentHeight) > 6)
@@ -452,23 +472,17 @@ public sealed class PocketPhoneMenu : IClickableMenu
         if (_cards.Count > 0)
             _selectedIndex = Math.Clamp(_selectedIndex, 0, _cards.Count - 1);
 
-        // 5. 底部极简提示条
-        string footer = _toastTicks > 0
-            ? _toastNotice
-            : (Game1.options.gamepadControls
-                ? "LB/RB切页  A展开  X追踪/关注  B收起"
-                : "点击卡片展开  |  滚轮滑动  |  F5刷新  |  ESC收起");
-        int footerY = _viewportRect.Bottom + 6;
-        TextWrapHelper.DrawScaledText(b, font, footer, new Vector2(_viewportRect.X + 2, footerY), _toastTicks > 0 ? _theme.AccentGreen : _theme.FooterText, m.CaptionScale);
-
         b.End();
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
 
-        // 6. 星露谷原版木质滚动条（在 PointClamp 下锐利绘制）
+        // 6. 极细现代像素滚动条
         if (_maxScroll > 0)
         {
-            var trackRect = new Rectangle(_viewportRect.Right - 10, _viewportRect.Y + 4, 10, _viewportRect.Height - 8);
-            TextWrapHelper.DrawWoodScrollbar(b, trackRect, _scrollOffset, _maxScroll, totalHeight, _viewportRect.Height);
+            int trackH = _viewportRect.Height - 12;
+            int thumbH = Math.Max(24, trackH * _viewportRect.Height / Math.Max(1, totalHeight));
+            int thumbY = _viewportRect.Y + 6 + (int)((trackH - thumbH) * (_scrollOffset / (float)_maxScroll));
+            b.Draw(Game1.staminaRect, new Rectangle(_viewportRect.Right - 6, _viewportRect.Y + 6, 4, trackH), _theme.CardDivider * 0.7f);
+            b.Draw(Game1.staminaRect, new Rectangle(_viewportRect.Right - 6, thumbY, 4, thumbH), _theme.TextMuted * 0.7f);
         }
 
         if (!Game1.options.hardwareCursor)
@@ -531,12 +545,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
     {
         var rect = TextWrapHelper.ToXnaRect(layout.CardBounds);
         Color bg = selected ? _theme.CardSelectedBg : _theme.CardBg;
-        Color? border = selected ? _theme.SelectedBorder : (isAlert ? _theme.AccentAlert * 0.65f : null);
+        Color border = selected ? _theme.SelectedBorder : (isAlert ? _theme.AccentAlert * 0.75f : _theme.CardBorder);
         TextWrapHelper.DrawSoftCard(b, rect, bg, border, selected ? 2 : 1);
-
-        // 非选中态底部极浅分隔线，替代死板四周边框
-        if (!selected && !isAlert)
-            b.Draw(Game1.staminaRect, new Rectangle(rect.X + 8, rect.Bottom - 1, rect.Width - 16, 1), _theme.CardDivider);
 
         TextWrapHelper.DrawLaidOutBlock(b, font, layout.TitleBlock, ResolveRoleColor("title", isAlert));
 
@@ -553,15 +563,9 @@ public sealed class PocketPhoneMenu : IClickableMenu
         if (layout.ActionButtonBounds.HasValue && !string.IsNullOrWhiteSpace(actionBtnLabel))
         {
             var btnRect = TextWrapHelper.ToXnaRect(layout.ActionButtonBounds.Value);
-            Color btnTint = actionBtnActive
-                ? Color.Lerp(activeBtnColor ?? _theme.AccentGreen, Color.White, 0.25f)
-                : new Color(236, 212, 174);
-
-            b.End();
-            b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, ScissorRasterizer);
-            TextWrapHelper.DrawWoodButtonBox(b, btnRect, btnTint);
-            b.End();
-            b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, ScissorRasterizer);
+            Color btnFill = actionBtnActive ? (activeBtnColor ?? _theme.AccentGreen) : _theme.TabBarBg;
+            Color btnBorder = actionBtnActive ? btnFill : _theme.TabBorder;
+            TextWrapHelper.DrawSoftCard(b, btnRect, btnFill, btnBorder, 1);
 
             var sz = TextWrapHelper.MeasureGameFont(font, actionBtnLabel, _theme.Metrics.CaptionScale);
             TextWrapHelper.DrawScaledText(
