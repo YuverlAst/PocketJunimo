@@ -1,7 +1,7 @@
 {
   "Name": "PocketJunimo",
   "Author": "Everyu",
-  "Version": "1.0.0",
+  "Version": "1.0.1",
   "Description": "《星露谷物语》1.6 轻量化防剧透随身助手（随身祝尼魔）：晨间简报、任务与库存渐进提示、意向 NPC 礼物匹配与可选多模型 AI 参谋。",
   "UniqueID": "Everyu.PocketJunimo",
   "EntryDll": "PocketJunimo.dll",

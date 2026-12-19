@@ -44,3 +44,4 @@
 - 目标游戏：Steam 版 Stardew Valley `1.6.15`（默认路径 `D:\Steam\steamapps\common\Stardew Valley`，可通过 `GamePath` 属性覆盖）
 - SMAPI 版本：`4.5.2`（目标框架 `net6.0`）
 - 软依赖：`spacechase0.GenericModConfigMenu`（未安装时优雅降级）
+- 发布渠道与版本管理：GitHub (`YuverlAst/PocketJunimo`) + Nexus Mods (`#57335`)；版本升级（补丁 `x.y.z+1` / 新功能 `x.y+1.0`）由 Agent 统筹规划，**发 GitHub 新版本号前须先征得用户确认**，并在需要同步更新 Nexus Mods、B站视频或小黑盒推文时主动提醒用户。
