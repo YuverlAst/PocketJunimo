@@ -224,8 +224,13 @@ function Invoke-InstallMod([string]$gameDir, [bool]$keepExistingConfig = $true) 
     $hasSmapi = Test-Path (Join-Path $gameDir "StardewModdingAPI.exe")
     if (-not $hasSmapi) {
         Write-Warn "在该目录下未检测到 SMAPI（StardewModdingAPI.exe）！"
-        Write-Info "《星露谷物语》所有 C# Mod 都需要先安装 SMAPI：https://smapi.io"
-        $cont = Read-Host "  仍要先把文件复制到 Mods 目录吗？(Y/N，默认 Y)"
+        Write-Info "《星露谷物语》所有 C# Mod 都需要先安装 SMAPI（无需单独装 .NET，SMAPI 自带运行环境）。"
+        Write-Info "官方下载地址：https://smapi.io"
+        $openSmapi = Read-Host "  是否立刻打开浏览器前往 SMAPI 官网下载？(Y/N，默认 N)"
+        if ($openSmapi -match "^[yY]") {
+            try { Start-Process "https://smapi.io" } catch {}
+        }
+        $cont = Read-Host "  仍要先把随身祝尼魔复制到 Mods 目录吗（装完 SMAPI 即可直接生效）？(Y/N，默认 Y)"
         if ($cont -match "^[nN]") { return $false }
     } else {
         Write-Ok "已检测到 SMAPI 运行环境。"
@@ -237,8 +242,12 @@ function Invoke-InstallMod([string]$gameDir, [bool]$keepExistingConfig = $true) 
         Write-Ok "已检测到 Generic Mod Config Menu (GMCM)，可在游戏内可视化调设置。"
     } else {
         Write-Warn "未检测到 Generic Mod Config Menu (GMCM)。"
-        Write-Info "不装 GMCM 也能正常使用本 Mod，但强烈建议安装以便在游戏里一键换主题/改按键："
-        Write-Info "https://www.nexusmods.com/stardewvalley/mods/5098"
+        Write-Info "不装 GMCM 也能正常使用本 Mod（可随时用本脚本 [3]/[4] 改配置），但装上后可在游戏里直接调主题与按键："
+        Write-Info "官方下载页：https://www.nexusmods.com/stardewvalley/mods/5098"
+        $openGmcm = Read-Host "  是否打开浏览器查看 GMCM 下载页？(Y/N，默认 N)"
+        if ($openGmcm -match "^[yY]") {
+            try { Start-Process "https://www.nexusmods.com/stardewvalley/mods/5098" } catch {}
+        }
     }
 
     if (Test-GameRunning) {
@@ -367,19 +376,33 @@ function Test-AiConnection($configObj) {
         $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($jsonBody)
 
         $params = @{
-            Uri         = $url
-            Method      = "Post"
-            Headers     = $headers
-            Body        = $bodyBytes
-            TimeoutSec  = 20
-            ErrorAction = "Stop"
+            Uri             = $url
+            Method          = "Post"
+            Headers         = $headers
+            Body            = $bodyBytes
+            TimeoutSec      = 20
+            UseBasicParsing = $true
+            ErrorAction     = "Stop"
         }
         if (-not [string]::IsNullOrWhiteSpace($proxyUrl) -and $providerKey -ine "Ollama") {
             $params["Proxy"] = $proxyUrl
         }
 
-        $resp = Invoke-RestMethod @params
+        # Windows PowerShell 5.1 中 Invoke-RestMethod 在服务端未显式返回 charset=utf-8 时会误按 Latin-1 解码导致中文乱码；
+        # 改用 Invoke-WebRequest 读取原始字节流并强制按 UTF-8 解码后再解析 JSON。
+        $webResp = Invoke-WebRequest @params
         $sw.Stop()
+
+        $rawStream = $webResp.RawContentStream
+        if ($null -ne $rawStream -and $rawStream.CanSeek) {
+            $rawStream.Position = 0
+            $reader = New-Object System.IO.StreamReader($rawStream, [System.Text.Encoding]::UTF8)
+            $rawJson = $reader.ReadToEnd()
+            $reader.Dispose()
+        } else {
+            $rawJson = [System.Text.Encoding]::UTF8.GetString([System.Text.Encoding]::GetEncoding("ISO-8859-1").GetBytes($webResp.Content))
+        }
+        $resp = $rawJson | ConvertFrom-Json
 
         $replyText = ""
         if ($preset.Protocol -eq "Gemini") {
