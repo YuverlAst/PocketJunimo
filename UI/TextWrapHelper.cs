@@ -119,22 +119,22 @@ public static class TextWrapHelper
         b.Draw(Game1.staminaRect, new Rectangle(screenRect.X - 2, screenRect.Y - 2, screenRect.Width + 4, screenRect.Height + 4), theme.ScreenBezel);
         b.Draw(Game1.staminaRect, screenRect, theme.ScreenBg);
 
-        // 6. 屏幕顶部深色手机状态栏（28px 高）
-        var statusBarRect = new Rectangle(screenRect.X, screenRect.Y, screenRect.Width, 28);
+        // 6. 屏幕顶部深色手机状态栏（32px 高，给关闭按钮留足好点空间）
+        var statusBarRect = new Rectangle(screenRect.X, screenRect.Y, screenRect.Width, 32);
         b.Draw(Game1.staminaRect, statusBarRect, theme.StatusBarBg);
 
-        // 状态栏右侧像素信号格（3 格）+ 实时体力电量小电池
-        int batteryX = statusBarRect.Right - 56;
-        int batteryY = statusBarRect.Y + 9;
+        // 状态栏右侧像素信号格（3 格）+ 实时体力电量小电池（为右侧 28x28 关闭按钮留足间距）
+        int batteryX = statusBarRect.Right - 66;
+        int batteryY = statusBarRect.Y + 11;
         DrawPixelSignalAndBattery(b, batteryX - 20, batteryY, dayCtx);
 
-        // 7. 底部宽敞下巴（32px 高）：居中精致 Home 键
-        var homeVisual = new Rectangle(outer.Center.X - 20, outer.Bottom - 22, 40, 12);
+        // 7. 底部宽敞下巴（32px 高）：居中精致大号 Home 键（更好点）
+        var homeVisual = new Rectangle(outer.Center.X - 28, outer.Bottom - 23, 56, 14);
         Color homeFill = homeHovered ? theme.SelectedBorder : new Color(64, 72, 86);
         DrawPixelRoundedRect(b, homeVisual, homeFill, theme.ShellOutline);
-        b.Draw(Game1.staminaRect, new Rectangle(homeVisual.X + 6, homeVisual.Y + 4, homeVisual.Width - 12, 2), Color.White * (homeHovered ? 0.85f : 0.35f));
+        b.Draw(Game1.staminaRect, new Rectangle(homeVisual.X + 8, homeVisual.Y + 5, homeVisual.Width - 16, 2), Color.White * (homeHovered ? 0.85f : 0.40f));
 
-        var homeHit = new Rectangle(homeVisual.X - 10, homeVisual.Y - 5, homeVisual.Width + 20, homeVisual.Height + 10);
+        var homeHit = new Rectangle(homeVisual.X - 12, homeVisual.Y - 6, homeVisual.Width + 24, homeVisual.Height + 12);
         return new PhoneChassisLayout(screenRect, statusBarRect, homeHit);
     }
 
@@ -172,13 +172,13 @@ public static class TextWrapHelper
 
     public static void DrawStatusCloseIcon(SpriteBatch b, Rectangle rect, bool hovered)
     {
-        Color bg = hovered ? new Color(196, 68, 54) : new Color(56, 64, 78);
-        b.Draw(Game1.staminaRect, rect, bg);
-        // 像素 X 符号
+        Color bg = hovered ? new Color(204, 68, 54) : new Color(64, 72, 88);
+        DrawSoftCard(b, rect, bg, hovered ? new Color(248, 166, 152) : new Color(96, 106, 124), 1);
+        // 放大清晰像素 X 符号
         Color xCol = Color.White;
         int cx = rect.Center.X;
         int cy = rect.Center.Y;
-        for (int d = -4; d <= 4; d++)
+        for (int d = -6; d <= 6; d++)
         {
             b.Draw(Game1.staminaRect, new Rectangle(cx + d - 1, cy + d - 1, 2, 2), xCol);
             b.Draw(Game1.staminaRect, new Rectangle(cx + d - 1, cy - d - 1, 2, 2), xCol);

@@ -108,8 +108,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
         var font = Game1.smallFont;
         int tabH = (int)Math.Ceiling(TextWrapHelper.MeasureGameFont(font, "今日", m.TabScale).Height) + 14;
-        // 26(额头) + 28(状态栏) + tabH(底部手机导航栏) + 32(下巴Home键)
-        int chromeHeight = 26 + 28 + tabH + 32;
+        // 26(额头) + 32(状态栏) + tabH(底部手机导航栏) + 32(下巴Home键)
+        int chromeHeight = 26 + 32 + tabH + 32;
 
         int maxPanelH = Math.Min(m.PanelMaxHeight, vh - 48);
         int targetH = desiredContentHeight.HasValue
@@ -129,8 +129,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
         int screenW = this.width - 24;
         int screenH = this.height - 58;
 
-        _statusBarRect = new Rectangle(screenX, screenY, screenW, 28);
-        _closeBtnRect = new Rectangle(_statusBarRect.Right - 24, _statusBarRect.Y + 4, 20, 20);
+        _statusBarRect = new Rectangle(screenX, screenY, screenW, 32);
+        _closeBtnRect = new Rectangle(_statusBarRect.Right - 30, _statusBarRect.Y + 2, 28, 28);
 
         _tabBarRect = new Rectangle(screenX, screenY + screenH - tabH, screenW, tabH);
         int tabW = screenW / 4;
@@ -589,8 +589,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
         var m = _theme.Metrics;
         TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
 
-        // 顶部一行干净概览（使用半角 | 保证中文字体完整显示）
-        string summary = $"天气：{AdvisorRuleEngine.FormatWeatherZh(_dayCtx)}  |  运势：{AdvisorRuleEngine.FormatLuckLabel(_dayCtx.DailyLuck)}  |  本季剩 {_dayCtx.DaysLeftInSeason} 天";
+        // 顶部一行干净概览（紧凑单行不掉尾字）
+        string summary = $"天气：{AdvisorRuleEngine.FormatWeatherZh(_dayCtx)} | 运势：{AdvisorRuleEngine.FormatLuckLabel(_dayCtx.DailyLuck)} | 剩{_dayCtx.DaysLeftInSeason}天";
         var sumLines = CardLayoutEngine.WrapText(summary, m.BodyScale, w - 12, Measure);
         int sumLineH = CardLayoutEngine.ComputeLineHeight(m.BodyScale, 4, Measure);
         int sumY = y;

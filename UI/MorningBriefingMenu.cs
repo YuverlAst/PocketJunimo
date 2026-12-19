@@ -250,8 +250,8 @@ public sealed class MorningBriefingMenu : IClickableMenu
             weatherLuck += $"  |  {_dayCtx.FestivalName}";
         var wlLines = CardLayoutEngine.WrapText(weatherLuck, m.BodyScale, innerW, Measure);
 
-        // 26(额头) + 28(状态栏) + 10(上边距)
-        int cursorOffset = 64 + wlLines.Count * subLineH + 10;
+        // 26(额头) + 32(状态栏) + 10(上边距)
+        int cursorOffset = 68 + wlLines.Count * subLineH + 10;
 
         foreach (var tip in _tips.Take(2))
         {
