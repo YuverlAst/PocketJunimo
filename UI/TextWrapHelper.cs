@@ -130,9 +130,9 @@ public static class TextWrapHelper
 
         // 7. 底部宽敞下巴（32px 高）：居中精致大号 Home 键（更好点）
         var homeVisual = new Rectangle(outer.Center.X - 28, outer.Bottom - 23, 56, 14);
-        Color homeFill = homeHovered ? theme.SelectedBorder : new Color(64, 72, 86);
+        Color homeFill = homeHovered ? theme.SelectedBorder : Color.Lerp(theme.ShellBody, theme.ShellHighlight, 0.45f);
         DrawPixelRoundedRect(b, homeVisual, homeFill, theme.ShellOutline);
-        b.Draw(Game1.staminaRect, new Rectangle(homeVisual.X + 8, homeVisual.Y + 5, homeVisual.Width - 16, 2), Color.White * (homeHovered ? 0.85f : 0.40f));
+        b.Draw(Game1.staminaRect, new Rectangle(homeVisual.X + 8, homeVisual.Y + 5, homeVisual.Width - 16, 2), Color.White * (homeHovered ? 0.90f : 0.50f));
 
         var homeHit = new Rectangle(homeVisual.X - 12, homeVisual.Y - 6, homeVisual.Width + 24, homeVisual.Height + 12);
         return new PhoneChassisLayout(screenRect, statusBarRect, homeHit);

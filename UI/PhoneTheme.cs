@@ -36,30 +36,32 @@ public sealed class PhoneTheme
 {
     public ThemeMetrics Metrics { get; private set; } = new();
 
-    public Color ShellBody => GetColor("shellBody", new Color(46, 51, 61));
-    public Color ShellOutline => GetColor("shellOutline", new Color(21, 24, 31));
-    public Color ShellHighlight => GetColor("shellHighlight", new Color(76, 84, 102));
-    public Color ScreenBezel => GetColor("screenBezel", new Color(27, 31, 39));
-    public Color StatusBarBg => GetColor("statusBarBg", new Color(35, 40, 50));
-    public Color StatusBarText => GetColor("statusBarText", new Color(232, 236, 244));
-    public Color ScreenBg => GetColor("screenBg", new Color(243, 241, 234));
+    public Color ShellBody => GetColor("shellBody", new Color(78, 92, 114));
+    public Color ShellOutline => GetColor("shellOutline", new Color(35, 43, 56));
+    public Color ShellHighlight => GetColor("shellHighlight", new Color(132, 148, 174));
+    public Color ScreenBezel => GetColor("screenBezel", new Color(51, 62, 80));
+    public Color StatusBarBg => GetColor("statusBarBg", new Color(56, 76, 104));
+    public Color StatusBarText => GetColor("statusBarText", new Color(244, 247, 252));
+    public Color ScreenBg => GetColor("screenBg", new Color(245, 243, 236));
     public Color CardBg => GetColor("cardBg", Color.White);
-    public Color CardSelectedBg => GetColor("cardSelectedBg", new Color(251, 246, 228));
-    public Color CardBorder => GetColor("cardBorder", new Color(221, 216, 203));
-    public Color CardDivider => GetColor("cardDivider", new Color(226, 221, 208));
-    public Color TabBarBg => GetColor("tabBarBg", new Color(233, 230, 221));
+    public Color CardSelectedBg => GetColor("cardSelectedBg", new Color(255, 248, 231));
+    public Color CardBorder => GetColor("cardBorder", new Color(223, 217, 203));
+    public Color CardDivider => GetColor("cardDivider", new Color(230, 224, 210));
+    public Color TabBarBg => GetColor("tabBarBg", new Color(236, 232, 222));
     public Color TabActiveBg => GetColor("tabActiveBg", Color.White);
-    public Color TabInactiveBg => GetColor("tabInactiveBg", new Color(233, 230, 221));
-    public Color TabBorder => GetColor("tabBorder", new Color(201, 195, 180));
-    public Color SelectedBorder => GetColor("selectedBorder", new Color(201, 138, 46));
-    public Color TextPrimary => GetColor("textPrimary", new Color(37, 42, 52));
-    public Color TextMuted => GetColor("textMuted", new Color(107, 114, 128));
-    public Color AccentGreen => GetColor("accentGreen", new Color(47, 122, 74));
-    public Color AccentBlue => GetColor("accentBlue", new Color(46, 102, 153));
-    public Color AccentAlert => GetColor("accentAlert", new Color(194, 69, 51));
-    public Color AccentGold => GetColor("accentGold", new Color(184, 123, 30));
-    public Color HeaderText => GetColor("headerText", new Color(232, 236, 244));
-    public Color FooterText => GetColor("footerText", new Color(156, 163, 178));
+    public Color TabInactiveBg => GetColor("tabInactiveBg", new Color(236, 232, 222));
+    public Color TabBorder => GetColor("tabBorder", new Color(204, 197, 181));
+    public Color SelectedBorder => GetColor("selectedBorder", new Color(212, 138, 39));
+    public Color TextTitle => GetColor("textTitle", new Color(38, 75, 99));
+    public Color TextPrimary => GetColor("textPrimary", new Color(74, 70, 64));
+    public Color TextMuted => GetColor("textMuted", new Color(123, 118, 108));
+    public Color AccentGreen => GetColor("accentGreen", new Color(38, 122, 75));
+    public Color AccentBlue => GetColor("accentBlue", new Color(40, 106, 158));
+    public Color AccentAlert => GetColor("accentAlert", new Color(200, 70, 55));
+    public Color AccentGold => GetColor("accentGold", new Color(181, 114, 20));
+    public Color AccentPurple => GetColor("accentPurple", new Color(99, 75, 158));
+    public Color HeaderText => GetColor("headerText", new Color(244, 247, 252));
+    public Color FooterText => GetColor("footerText", new Color(156, 166, 184));
 
     private readonly Dictionary<string, Color> _parsedColors = new(StringComparer.OrdinalIgnoreCase);
 

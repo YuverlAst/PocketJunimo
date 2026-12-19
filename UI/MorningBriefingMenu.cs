@@ -336,21 +336,23 @@ public sealed class MorningBriefingMenu : IClickableMenu
         // 2. 天气与运势
         foreach (string line in wlLines)
         {
-            TextWrapHelper.DrawScaledText(b, font, line, new Vector2(contentX, curY), _theme.TextMuted, m.BodyScale);
+            TextWrapHelper.DrawScaledText(b, font, line, new Vector2(contentX, curY), _theme.TextTitle, m.BodyScale);
             curY += subLineH;
         }
         b.Draw(Game1.staminaRect, new Rectangle(contentX, curY + 2, innerW, 1), _theme.CardDivider);
 
-        // 3. 精简纯净白卡片
+        // 3. 精简纯净白卡片（左侧 3px 语义色标条）
         foreach (var (laid, isAlert) in cards)
         {
             if (outer.Y + laid.CardBounds.Bottom > _openButton.Y - 8)
                 break;
 
             var cardRect = new Rectangle(contentX, outer.Y + laid.CardBounds.Y, innerW, laid.CardBounds.Height);
+            Color cardAccent = isAlert ? _theme.AccentAlert : _theme.AccentGreen;
             TextWrapHelper.DrawSoftCard(b, cardRect, _theme.CardBg, isAlert ? _theme.AccentAlert : _theme.CardBorder, 1);
+            b.Draw(Game1.staminaRect, new Rectangle(cardRect.X + 1, cardRect.Y + 1, 3, Math.Max(4, cardRect.Height - 2)), cardAccent * 0.85f);
 
-            DrawOffsetBlock(b, font, laid.TitleBlock, contentX, outer.Y, isAlert ? _theme.AccentAlert : _theme.AccentGreen);
+            DrawOffsetBlock(b, font, laid.TitleBlock, contentX, outer.Y, cardAccent);
             foreach (var body in laid.BodyBlocks)
                 DrawOffsetBlock(b, font, body, contentX, outer.Y, _theme.TextPrimary);
         }

@@ -49,7 +49,7 @@ public sealed class CornerPhoneBadge
         b.Draw(Game1.staminaRect, new Rectangle(screenRect.X + 4, screenRect.Y + 20, screenRect.Width - 9, 2), theme.TextMuted * 0.6f);
 
         // 底部 Home 键
-        b.Draw(Game1.staminaRect, new Rectangle(rect.Center.X - 5, rect.Bottom - 9, 10, 4), hovered ? theme.SelectedBorder : new Color(72, 80, 96));
+        b.Draw(Game1.staminaRect, new Rectangle(rect.Center.X - 5, rect.Bottom - 9, 10, 4), hovered ? theme.SelectedBorder : theme.ShellHighlight);
 
         // 特殊节点提醒：原版金色感叹号贴图
         if (hasSpecialAlert)

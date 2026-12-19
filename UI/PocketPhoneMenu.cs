@@ -415,7 +415,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
             if (active)
             {
                 b.Draw(Game1.staminaRect, _tabRects[i], _theme.TabActiveBg);
-                b.Draw(Game1.staminaRect, new Rectangle(_tabRects[i].X, _tabRects[i].Y, _tabRects[i].Width, 3), _theme.SelectedBorder);
+                b.Draw(Game1.staminaRect, new Rectangle(_tabRects[i].X, _tabRects[i].Y, _tabRects[i].Width, 3), GetTabAccentColor((PhoneTab)i));
             }
             if (i > 0)
                 b.Draw(Game1.staminaRect, new Rectangle(_tabRects[i].X, _tabRects[i].Y + 6, 1, _tabRects[i].Height - 12), _theme.TabBorder * 0.6f);
@@ -455,7 +455,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 font,
                 TabLabels[i],
                 new Vector2(tabTextX[i], _tabRects[i].Center.Y - sz.Height / 2f + 1),
-                active ? _theme.TextPrimary : _theme.TextMuted,
+                active ? GetTabAccentColor((PhoneTab)i) : _theme.TextMuted,
                 m.TabScale);
         }
 
@@ -522,13 +522,23 @@ public sealed class PocketPhoneMenu : IClickableMenu
         return curY - originY + 12;
     }
 
-    private Color ResolveRoleColor(string role, bool isAlertTitle = false) => role switch
+    private Color GetTabAccentColor(PhoneTab tab) => tab switch
     {
-        "title" => isAlertTitle ? _theme.AccentAlert : _theme.TextPrimary,
+        PhoneTab.Today => _theme.AccentGreen,
+        PhoneTab.Quests => _theme.AccentGold,
+        PhoneTab.Npcs => _theme.AccentAlert,
+        PhoneTab.Advisor => _theme.AccentPurple,
+        _ => _theme.TextTitle
+    };
+
+    private Color ResolveRoleColor(string role, bool isAlertTitle = false, Color? titleAccent = null) => role switch
+    {
+        "title" => isAlertTitle ? _theme.AccentAlert : (titleAccent ?? _theme.TextTitle),
         "blue" => _theme.AccentBlue,
         "green" => _theme.AccentGreen,
         "alert" => _theme.AccentAlert,
         "gold" => _theme.AccentGold,
+        "purple" => _theme.AccentPurple,
         "muted" => _theme.TextMuted,
         _ => _theme.TextPrimary
     };
@@ -541,14 +551,23 @@ public sealed class PocketPhoneMenu : IClickableMenu
         bool isAlert,
         string? actionBtnLabel,
         bool actionBtnActive,
-        Color? activeBtnColor = null)
+        Color? activeBtnColor = null,
+        Color? cardAccentColor = null)
     {
         var rect = TextWrapHelper.ToXnaRect(layout.CardBounds);
+        Color accent = isAlert ? _theme.AccentAlert : (cardAccentColor ?? _theme.TextTitle);
         Color bg = selected ? _theme.CardSelectedBg : _theme.CardBg;
         Color border = selected ? _theme.SelectedBorder : (isAlert ? _theme.AccentAlert * 0.75f : _theme.CardBorder);
         TextWrapHelper.DrawSoftCard(b, rect, bg, border, selected ? 2 : 1);
 
-        TextWrapHelper.DrawLaidOutBlock(b, font, layout.TitleBlock, ResolveRoleColor("title", isAlert));
+        // 左侧 3px 语义色标条，一眼区分卡片类型、打破纯白黑字单调感
+        int stripeInset = selected ? 2 : 1;
+        b.Draw(
+            Game1.staminaRect,
+            new Rectangle(rect.X + stripeInset, rect.Y + stripeInset, 3, Math.Max(4, rect.Height - stripeInset * 2)),
+            accent * (selected ? 1.0f : 0.85f));
+
+        TextWrapHelper.DrawLaidOutBlock(b, font, layout.TitleBlock, ResolveRoleColor("title", isAlert, accent));
 
         if (layout.HeartRowBounds.HasValue && layout.FriendshipHearts.HasValue)
         {
@@ -589,17 +608,19 @@ public sealed class PocketPhoneMenu : IClickableMenu
         var m = _theme.Metrics;
         TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
 
-        // 顶部一行干净概览（紧凑单行不掉尾字）
+        // 顶部一行清爽概览条（浅底徽条 + 湖蓝标题色，不发灰不发黑）
         string summary = $"天气：{AdvisorRuleEngine.FormatWeatherZh(_dayCtx)} | 运势：{AdvisorRuleEngine.FormatLuckLabel(_dayCtx.DailyLuck)} | 剩{_dayCtx.DaysLeftInSeason}天";
-        var sumLines = CardLayoutEngine.WrapText(summary, m.BodyScale, w - 12, Measure);
+        var sumLines = CardLayoutEngine.WrapText(summary, m.BodyScale, w - 16, Measure);
         int sumLineH = CardLayoutEngine.ComputeLineHeight(m.BodyScale, 4, Measure);
-        int sumY = y;
+        int sumBoxH = sumLines.Count * sumLineH + 10;
+        TextWrapHelper.DrawSoftCard(b, new Rectangle(x, y, w, sumBoxH), _theme.TabBarBg, _theme.CardDivider, 1);
+        int sumY = y + 5;
         foreach (string line in sumLines)
         {
-            TextWrapHelper.DrawScaledText(b, font, line, new Vector2(x + 4, sumY), _theme.TextMuted, m.BodyScale);
+            TextWrapHelper.DrawScaledText(b, font, line, new Vector2(x + 8, sumY), _theme.TextTitle, m.BodyScale);
             sumY += sumLineH;
         }
-        y = sumY + 6;
+        y += sumBoxH + 8;
 
         foreach (var tip in _tips)
         {
@@ -623,7 +644,10 @@ public sealed class PocketPhoneMenu : IClickableMenu
             };
 
             var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
-            RenderCard(b, font, layout, selected, tip.IsSpecialAlert, null, false);
+            Color tipAccent = tip.IsSpecialAlert
+                ? _theme.AccentAlert
+                : (tip.Tag.Contains("倾向") ? _theme.AccentBlue : _theme.AccentGreen);
+            RenderCard(b, font, layout, selected, tip.IsSpecialAlert, null, false, null, tipAccent);
 
             string tipId = tip.Id;
             _cards.Add(new InteractiveCard
@@ -674,7 +698,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 {
                     Text = stockText,
                     Scale = m.BodyScale,
-                    ColorRole = q.TotalOwned >= q.RequiredCount ? "green" : "primary"
+                    ColorRole = q.TotalOwned >= q.RequiredCount ? "green" : "gold"
                 });
 
                 if (q.NeededForBundle)
@@ -706,7 +730,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
             };
 
             var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
-            RenderCard(b, font, layout, selected, q.NeededForBundle, pinLabel, q.IsPinned, _theme.AccentGold);
+            Color questAccent = q.NeededForBundle ? _theme.AccentAlert : (q.IsPinned ? _theme.AccentGold : _theme.AccentBlue);
+            RenderCard(b, font, layout, selected, q.NeededForBundle, pinLabel, q.IsPinned, _theme.AccentGold, questAccent);
 
             string questKey = q.Key;
             bool wasPinned = q.IsPinned;
@@ -758,7 +783,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
         };
         var toggleLayout = CardLayoutEngine.LayoutCard(toggleSpec, x, y, w, m, Measure);
         bool toggleSelected = _cards.Count == _selectedIndex;
-        RenderCard(b, font, toggleLayout, toggleSelected, false, null, false);
+        RenderCard(b, font, toggleLayout, toggleSelected, false, null, false, null, _theme.AccentBlue);
         _cards.Add(new InteractiveCard
         {
             Id = "npc-toggle-all",
@@ -824,7 +849,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
             };
 
             var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
-            RenderCard(b, font, layout, selected, npc.IsBirthdayToday, trackLabel, npc.IsTracked, _theme.AccentGreen);
+            Color npcAccent = npc.IsBirthdayToday ? _theme.AccentAlert : (npc.IsTracked ? _theme.AccentGreen : _theme.TextTitle);
+            RenderCard(b, font, layout, selected, npc.IsBirthdayToday, trackLabel, npc.IsTracked, _theme.AccentGreen, npcAccent);
 
             string internalName = npc.InternalName;
             _cards.Add(new InteractiveCard
@@ -882,7 +908,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
             };
 
             var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
-            RenderCard(b, font, layout, selected, false, null, false);
+            RenderCard(b, font, layout, selected, false, null, false, null, _theme.AccentPurple);
 
             var capturedPreset = preset;
             _cards.Add(new InteractiveCard
@@ -905,7 +931,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
             }
         };
         var replyLayout = CardLayoutEngine.LayoutCard(replySpec, x, y, w, m, Measure);
-        RenderCard(b, font, replyLayout, false, false, null, false);
+        RenderCard(b, font, replyLayout, false, false, null, false, null, _theme.AccentPurple);
 
         return y + replyLayout.CardBounds.Height + 8;
     }
