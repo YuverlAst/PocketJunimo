@@ -11,7 +11,7 @@
 
 *不用一边搓手柄一边划手机切屏查攻略：起床自动推送今日重点，随时呼出 16-bit 像素小手机，查看天气运势、节日节点、任务库存、NPC 日程与箱子礼物，以及可选的多模型 AI 顺路参谋。*
 
-**[前往 Releases 下载最新版本](https://github.com/YuverlAst/PocketJunimo/releases/latest)** · **[快速安装指南](#安装方法二选一)** · **[按键操作一览](#按键操作一览)** · **[AI 费用说明](#ai-参谋费用透明说明)**
+**[前往 Releases 下载最新版本](https://github.com/YuverlAst/PocketJunimo/releases/latest)** · **[快速安装指南](#安装方法二选一)** · **[按键操作一览](#按键操作一览)** · **[AI 消耗参考](#ai-参谋消耗与省钱参考通用)**
 
 <br/>
 
