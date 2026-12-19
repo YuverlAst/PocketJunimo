@@ -93,6 +93,28 @@ public sealed class MorningBriefingMenu : IClickableMenu
         RecalculateLayout();
     }
 
+    public void TriggerGamepadPrimaryAction()
+    {
+        if (!_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64))
+            return;
+        if (_focusedButton == 0)
+        {
+            Game1.playSound("smallSelect");
+            this.exitThisMenuNoSound();
+            _openFullPhone();
+        }
+        else
+        {
+            Game1.playSound("bigDeSelect");
+            this.exitThisMenuNoSound();
+        }
+    }
+
+    public void TriggerGamepadSecondaryAction()
+    {
+        CycleFocusNpc(1);
+    }
+
     private static bool IsGamepadButtonPressed(Buttons button)
     {
         if (!Game1.options.gamepadControls)

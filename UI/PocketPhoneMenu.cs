@@ -207,6 +207,26 @@ public sealed class PocketPhoneMenu : IClickableMenu
         Game1.playSound("shwip");
     }
 
+    /// <summary>由 SMAPI ButtonPressed 直接转发手柄 A，彻底绕过星露谷对虚拟鼠标坐标的模拟点击。</summary>
+    public void TriggerGamepadPrimaryAction()
+    {
+        if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
+            _selectedIndex >= 0 && _selectedIndex < _cards.Count)
+        {
+            _cards[_selectedIndex].PrimaryAction?.Invoke();
+        }
+    }
+
+    /// <summary>由 SMAPI ButtonPressed 直接转发手柄 X，用于一键追踪任务或关注/取消关注 NPC。</summary>
+    public void TriggerGamepadSecondaryAction()
+    {
+        if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
+            _selectedIndex >= 0 && _selectedIndex < _cards.Count)
+        {
+            _cards[_selectedIndex].SecondaryAction?.Invoke();
+        }
+    }
+
     private static bool IsGamepadButtonPressed(Buttons button)
     {
         if (!Game1.options.gamepadControls)
@@ -777,7 +797,9 @@ public sealed class PocketPhoneMenu : IClickableMenu
             if (level >= 3 && !string.IsNullOrWhiteSpace(q.HintLevel3))
                 blocks.Add(new TextBlockSpec { Text = $"策略 · {q.HintLevel3}", Scale = m.BodyScale, ColorRole = "green" });
 
-            string pinLabel = q.IsPinned ? "追踪中" : "追踪";
+            string pinLabel = Game1.options.gamepadControls
+                ? (q.IsPinned ? "[X]追踪中" : "[X]追踪")
+                : (q.IsPinned ? "追踪中" : "追踪");
             string titleWithProgress = maxLv > 1 ? $"{q.Title} ({level}/{maxLv})" : q.Title;
             var spec = new CardSpec
             {
@@ -895,7 +917,9 @@ public sealed class PocketPhoneMenu : IClickableMenu
                     blocks.Add(new TextBlockSpec { Text = "暂无但喜欢：" + string.Join("、", npc.UnownedLikedGifts), Scale = m.BodyScale, ColorRole = "muted" });
             }
 
-            string trackLabel = npc.IsTracked ? "已关注" : "+关注";
+            string trackLabel = Game1.options.gamepadControls
+                ? (npc.IsTracked ? "[X]已关注" : "[X]+关注")
+                : (npc.IsTracked ? "已关注" : "+关注");
             var spec = new CardSpec
             {
                 HeaderTag = npc.IsBirthdayToday ? "生日" : "",

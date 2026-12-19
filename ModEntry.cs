@@ -203,7 +203,34 @@ public sealed class ModEntry : Mod
 
     private void OnButtonPressed(object? sender, ButtonPressedEventArgs e)
     {
-        if (!Context.IsWorldReady || !_config.ShowCornerBadge)
+        if (!Context.IsWorldReady)
+            return;
+
+        // 菜单打开时由 SMAPI 原生拦截手柄 A / X，彻底避免星露谷将其转成虚拟鼠标左/右键导致失灵或误关
+        if (e.Button is SButton.ControllerA or SButton.ControllerX)
+        {
+            if (Game1.activeClickableMenu is PocketPhoneMenu phoneMenu)
+            {
+                this.Helper.Input.Suppress(e.Button);
+                if (e.Button == SButton.ControllerA)
+                    phoneMenu.TriggerGamepadPrimaryAction();
+                else
+                    phoneMenu.TriggerGamepadSecondaryAction();
+                return;
+            }
+
+            if (Game1.activeClickableMenu is MorningBriefingMenu briefingMenu)
+            {
+                this.Helper.Input.Suppress(e.Button);
+                if (e.Button == SButton.ControllerA)
+                    briefingMenu.TriggerGamepadPrimaryAction();
+                else
+                    briefingMenu.TriggerGamepadSecondaryAction();
+                return;
+            }
+        }
+
+        if (!_config.ShowCornerBadge)
             return;
 
         if (e.Button != SButton.MouseLeft)
