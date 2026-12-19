@@ -63,11 +63,30 @@
   </tr>
 </table>
 
-<div align="center">
-  <img src="docs/screenshots/theme-warmwood.png" width="76%" alt="星露暖木主题与 3/3 展开预览" /><br/>
-  <b>内置 4 套一键配色主题（上图为「星露暖木」主题 + 3/3 策略展开）</b><br/>
-  <sub>支持钢蓝金属（默认）/ 复古炭灰 / 浅银护眼 / 星露暖木 / 自定义 <code>theme.json</code></sub>
-</div>
+### 4 套内置配色主题一键切换（另支持自定义 `theme.json`）
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/hero-today.png" alt="钢蓝金属主题" /><br/>
+      <b>钢蓝金属（默认推荐）</b>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/theme-silverlight.png" alt="浅银护眼主题" /><br/>
+      <b>浅银护眼</b>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/theme-charcoal.png" alt="复古炭灰主题" /><br/>
+      <b>复古炭灰</b>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/theme-warmwood.png" alt="星露暖木主题" /><br/>
+      <b>星露暖木</b>
+    </td>
+  </tr>
+</table>
 
 ---
 
