@@ -98,10 +98,18 @@ public sealed class AdvisorCoreTests
         var openai = AiProviderPresets.Resolve(new SimpleAiSettings { AiProvider = "OpenAI", AiModel = "" });
         var claude = AiProviderPresets.Resolve(new SimpleAiSettings { AiProvider = "Claude", AiModel = "" });
 
-        Assert.Equal("gemini-3.8-flash", gemini.Model);
+        Assert.Equal("gemini-3.5-flash-lite", gemini.Model);
         Assert.Equal("deepseek-flash", deepseek.Model);
         Assert.Equal("gpt-6-luna", openai.Model);
         Assert.Equal("claude-haiku-5-5", claude.Model);
+    }
+
+    [Fact]
+    public void SystemProxyResolver_NormalizesWindowsRegistryProxyStrings()
+    {
+        Assert.Equal("http://127.0.0.1:10808", SystemProxyResolver.NormalizeProxyUrl("127.0.0.1:10808"));
+        Assert.Equal("http://127.0.0.1:7890", SystemProxyResolver.NormalizeProxyUrl("http=127.0.0.1:7890;https=127.0.0.1:7890"));
+        Assert.Equal("socks5://127.0.0.1:10808", SystemProxyResolver.NormalizeProxyUrl("socks5://127.0.0.1:10808"));
     }
 
     [Fact]

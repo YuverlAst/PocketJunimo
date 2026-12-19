@@ -6,6 +6,7 @@ public interface IAiSettings
     string AiProvider { get; }
     string AiApiKey { get; }
     string AiBaseUrl { get; }
+    string AiProxyUrl { get; }
     string AiModel { get; }
     int AiMaxTokens { get; }
     int AiTimeoutSeconds { get; }
@@ -17,6 +18,7 @@ public sealed class SimpleAiSettings : IAiSettings
     public string AiProvider { get; set; } = "DeepSeek";
     public string AiApiKey { get; set; } = "";
     public string AiBaseUrl { get; set; } = "";
+    public string AiProxyUrl { get; set; } = "";
     public string AiModel { get; set; } = "";
     public int AiMaxTokens { get; set; } = 450;
     public int AiTimeoutSeconds { get; set; } = 25;
@@ -50,7 +52,7 @@ public static class AiProviderPresets
     {
         ["DeepSeek"] = new("DeepSeek", AiProtocol.OpenAiCompatible, "https://api.deepseek.com/v1", "deepseek-flash", true),
         ["OpenAI"] = new("OpenAI", AiProtocol.OpenAiCompatible, "https://api.openai.com/v1", "gpt-6-luna", true),
-        ["Gemini"] = new("Gemini", AiProtocol.GeminiNative, "https://generativelanguage.googleapis.com/v1beta", "gemini-3.8-flash", true),
+        ["Gemini"] = new("Gemini", AiProtocol.GeminiNative, "https://generativelanguage.googleapis.com/v1beta", "gemini-3.5-flash-lite", true),
         ["Claude"] = new("Claude", AiProtocol.ClaudeNative, "https://api.anthropic.com/v1", "claude-haiku-5-5", true),
         ["Qwen"] = new("Qwen", AiProtocol.OpenAiCompatible, "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus", true),
         ["Kimi"] = new("Kimi", AiProtocol.OpenAiCompatible, "https://api.moonshot.cn/v1", "kimi-k3.1-pro-highspeed", true),

@@ -12,25 +12,43 @@ public sealed record AiResponseResult(bool Success, string Text, string Endpoint
 /// </summary>
 public sealed class MultiModelAiClient : IDisposable
 {
-    private readonly HttpClient _http;
-    private readonly bool _ownsHttpClient;
+    private readonly HttpClient? _injectedClient;
+    private readonly object _clientLock = new();
+    private HttpClient? _managedClient;
+    private string? _managedProxyKey;
 
     public MultiModelAiClient(HttpClient? customClient = null)
     {
-        if (customClient is not null)
+        _injectedClient = customClient;
+    }
+
+    private HttpClient GetOrCreateClient(string? configuredProxyUrl)
+    {
+        if (_injectedClient is not null)
+            return _injectedClient;
+
+        string? resolvedProxy = SystemProxyResolver.ResolveProxyAddress(configuredProxyUrl);
+        string proxyKey = resolvedProxy ?? "__DIRECT__";
+
+        lock (_clientLock)
         {
-            _http = customClient;
-            _ownsHttpClient = false;
-        }
-        else
-        {
+            if (_managedClient is not null && string.Equals(_managedProxyKey, proxyKey, StringComparison.Ordinal))
+                return _managedClient;
+
+            var old = _managedClient;
             var handler = new HttpClientHandler
             {
-                UseProxy = true,
-                AutomaticDecompression = System.Net.DecompressionMethods.All
+                AutomaticDecompression = System.Net.DecompressionMethods.All,
+                UseProxy = resolvedProxy is not null,
+                Proxy = SystemProxyResolver.BuildWebProxy(resolvedProxy)
             };
-            _http = new HttpClient(handler);
-            _ownsHttpClient = true;
+            _managedClient = new HttpClient(handler)
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+            _managedProxyKey = proxyKey;
+            old?.Dispose();
+            return _managedClient;
         }
     }
 
@@ -51,11 +69,12 @@ public sealed class MultiModelAiClient : IDisposable
 
         try
         {
+            var http = GetOrCreateClient(config.AiProxyUrl);
             using var req = BuildRequest(endpoint, systemPrompt, userPrompt, Math.Clamp(config.AiMaxTokens, 150, 1200));
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(config.AiTimeoutSeconds, 10, 60)));
 
-            using var resp = await _http.SendAsync(req, timeoutCts.Token).ConfigureAwait(false);
+            using var resp = await http.SendAsync(req, timeoutCts.Token).ConfigureAwait(false);
             string body = await resp.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
 
             if (!resp.IsSuccessStatusCode)
@@ -258,7 +277,10 @@ public sealed class MultiModelAiClient : IDisposable
 
     public void Dispose()
     {
-        if (_ownsHttpClient)
-            _http.Dispose();
+        lock (_clientLock)
+        {
+            _managedClient?.Dispose();
+            _managedClient = null;
+        }
     }
 }

@@ -122,7 +122,7 @@ public static class GmcmRegistrar
             getValue: () => getConfig().AiModel,
             setValue: val => getConfig().AiModel = val.Trim(),
             name: () => "模型名称（留空用推荐默认）",
-            tooltip: () => "默认：DeepSeek=deepseek-flash / Gemini=gemini-3.8-flash / OpenAI=gpt-6-luna / Claude=claude-haiku-5-5；也可自定义任何在服模型名。"
+            tooltip: () => "默认：DeepSeek=deepseek-flash / Gemini=gemini-3.5-flash-lite / OpenAI=gpt-6-luna / Claude=claude-haiku-5-5；也可自定义任何在服模型名。"
         );
 
         gmcm.AddTextOption(
@@ -130,7 +130,15 @@ public static class GmcmRegistrar
             getValue: () => getConfig().AiBaseUrl,
             setValue: val => getConfig().AiBaseUrl = val.Trim(),
             name: () => "自定义 Base URL（留空用官方地址）",
-            tooltip: () => "使用代理/中转或本地 Ollama 时填写完整基础地址。"
+            tooltip: () => "使用中转站或本地 Ollama 时填写完整基础地址。"
+        );
+
+        gmcm.AddTextOption(
+            mod: manifest,
+            getValue: () => getConfig().AiProxyUrl,
+            setValue: val => getConfig().AiProxyUrl = val.Trim(),
+            name: () => "代理地址（留空自动读系统代理）",
+            tooltip: () => "如 http://127.0.0.1:10808；留空会自动读取 Windows 系统代理设置，海外模型直连更稳。"
         );
 
         gmcm.AddNumberOption(

@@ -44,6 +44,9 @@ public sealed class ModConfig : IAiSettings
     /// <summary>可选自定义 BaseUrl（留空则使用所选提供商官方默认地址；填中转地址可覆盖）。</summary>
     public string AiBaseUrl { get; set; } = "";
 
+    /// <summary>可选代理地址（如 http://127.0.0.1:10808；留空自动读取 Windows 系统代理）。</summary>
+    public string AiProxyUrl { get; set; } = "";
+
     /// <summary>可选自定义模型名（留空则使用所选提供商的推荐性价比模型）。</summary>
     public string AiModel { get; set; } = "";
 
