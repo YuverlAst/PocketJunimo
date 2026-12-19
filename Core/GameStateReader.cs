@@ -340,6 +340,9 @@ public sealed class GameStateReader
             var (schedL1, schedL2) = BuildNpcScheduleInfo(npc);
             string nextWindow = BuildUpcomingScheduleWindow(npc, curTime);
             var upcomingStops = ExtractUpcomingScheduleStops(npc, curTime);
+            int? firstScheduleTimeToday = npc.Schedule is not null && npc.Schedule.Count > 0
+                ? npc.Schedule.Keys.Min()
+                : null;
             var meetability = LocationAccessEvaluator.EvaluateNpcMeetability(
                 npc.currentLocation?.Name,
                 curTime,
@@ -347,7 +350,10 @@ public sealed class GameStateReader
                 isRaining,
                 hearts,
                 upcomingStops,
-                unlocks);
+                unlocks,
+                npcDefaultMap: npc.DefaultMap,
+                firstScheduleTimeToday: firstScheduleTimeToday,
+                isSleeping: npc.isSleeping.Value);
 
             var profile = new NpcProfile
             {

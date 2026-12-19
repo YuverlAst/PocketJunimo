@@ -572,6 +572,61 @@ public sealed class AdvisorCoreTests
 
         var wedOpen = LocationAccessEvaluator.EvaluateLocationAccess("SeedShop", 1000, dayOfMonth: 3, false, 0, new WorldUnlockFlags { IsCommunityCenterComplete = true });
         Assert.True(wedOpen.CanEnter);
+
+        // 复现阿比盖尔同地图卧室门禁：09:00 杂货店已开，但她 10:30 才离开卧室，未满 2 心进不去！
+        var abigailStops = new List<ScheduleStop>
+        {
+            new(1030, "SeedShop", "皮埃尔杂货店"),
+            new(1300, "Town", "鹈鹕镇广场")
+        };
+        var abigailAt900 = LocationAccessEvaluator.EvaluateNpcMeetability(
+            "SeedShop",
+            currentTimeOfDay: 900,
+            dayOfMonth: 7,
+            isRaining: false,
+            npcFriendshipHearts: 1,
+            abigailStops,
+            npcDefaultMap: "SeedShop",
+            firstScheduleTimeToday: 1030);
+        Assert.False(abigailAt900.CanMeetNow);
+        Assert.Contains("卧室", abigailAt900.BlockReason);
+        Assert.Contains("10:30出卧室在皮埃尔杂货店可遇", abigailAt900.EarliestMeetHint);
+
+        // 06:00 起床问阿比盖尔时，也不能误报“09:00开门后可见”，必须指向 10:30 出卧室！
+        var abigailAt600 = LocationAccessEvaluator.EvaluateNpcMeetability(
+            "SeedShop",
+            currentTimeOfDay: 600,
+            dayOfMonth: 7,
+            isRaining: false,
+            npcFriendshipHearts: 1,
+            abigailStops,
+            npcDefaultMap: "SeedShop",
+            firstScheduleTimeToday: 1030);
+        Assert.False(abigailAt600.CanMeetNow);
+        Assert.Contains("10:30出卧室在皮埃尔杂货店可遇", abigailAt600.EarliestMeetHint);
+
+        // 10:30 出卧室后或满 2 心时即可直接送礼
+        var abigailAt1030 = LocationAccessEvaluator.EvaluateNpcMeetability(
+            "SeedShop",
+            currentTimeOfDay: 1030,
+            dayOfMonth: 7,
+            isRaining: false,
+            npcFriendshipHearts: 1,
+            abigailStops,
+            npcDefaultMap: "SeedShop",
+            firstScheduleTimeToday: 1030);
+        Assert.True(abigailAt1030.CanMeetNow);
+
+        var abigail2Hearts = LocationAccessEvaluator.EvaluateNpcMeetability(
+            "SeedShop",
+            currentTimeOfDay: 900,
+            dayOfMonth: 7,
+            isRaining: false,
+            npcFriendshipHearts: 2,
+            abigailStops,
+            npcDefaultMap: "SeedShop",
+            firstScheduleTimeToday: 1030);
+        Assert.True(abigail2Hearts.CanMeetNow);
     }
 
     [Fact]
