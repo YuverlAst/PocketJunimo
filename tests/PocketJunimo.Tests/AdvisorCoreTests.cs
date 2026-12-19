@@ -374,6 +374,39 @@ public sealed class AdvisorCoreTests
         Assert.Contains("内部思考", res.Text);
     }
 
+    [Fact]
+    public void PromptContextBuilder_IncludesUpToSixGiftableTrackedNpcsAndFiltersAlreadyGifted()
+    {
+        var ctx = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "summer",
+            DayOfMonth = 7,
+            TimeOfDay = 600,
+            CurrentLocationInternalName = "Farm",
+            CurrentLocationName = "农场"
+        };
+
+        var npcs = new List<NpcProfile>
+        {
+            new() { DisplayName = "已送完NPC", IsTracked = true, CanGiftToday = false, CurrentLocationInternalName = "Town", CurrentLocationName = "鹈鹕镇广场" },
+            new() { DisplayName = "潘妮", IsTracked = true, CanGiftToday = true, CurrentLocationInternalName = "Trailer", CurrentLocationName = "潘姆与潘妮家", StorageGifts = new() { new() { DisplayName = "伐木秘事", IsLoved = true, SourceLabel = "农舍箱子" } } },
+            new() { DisplayName = "莉亚", IsTracked = true, CanGiftToday = true, CurrentLocationInternalName = "Forest", CurrentLocationName = "煤矿森林", BackpackGifts = new() { new() { DisplayName = "沙拉", IsLoved = true, SourceLabel = "背包" } } },
+            new() { DisplayName = "阿比盖尔", IsTracked = true, CanGiftToday = true, CurrentLocationInternalName = "SeedShop", CurrentLocationName = "皮埃尔杂货店" },
+            new() { DisplayName = "海莉", IsTracked = true, CanGiftToday = true, CurrentLocationInternalName = "Town", CurrentLocationName = "鹈鹕镇广场" },
+            new() { DisplayName = "塞巴斯蒂安", IsTracked = true, CanGiftToday = true, IsBirthdayToday = true, CurrentLocationInternalName = "Mountain", CurrentLocationName = "山区" }
+        };
+
+        string prompt = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.TodayRoute, ctx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), npcs);
+
+        Assert.DoesNotContain("已送完NPC", prompt);
+        Assert.Contains("共5人", prompt);
+        Assert.Contains("塞巴斯蒂安(今日生日)", prompt);
+        Assert.Contains("伐木秘事(农舍箱子)", prompt);
+        Assert.Contains("沙拉(背包)", prompt);
+        Assert.Contains("串在同一步顺路送完", prompt);
+    }
+
     private sealed class StubHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;

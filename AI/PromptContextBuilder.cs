@@ -16,7 +16,7 @@ public static class PromptContextBuilder
         "你是《星露谷物语》1.6 轻量随身参谋。必须严格遵守：" +
         "1) 所有回答必须服从【今日主轴】，保持建议一致不自相矛盾；" +
         "2) 只回答【本次聚焦】指定维度，严禁把其他维度的套话重复塞进来；" +
-        "3) 输出 2~3 条极简中文短句，总字数控制在 130 字以内，条与条之间仅用单个换行，禁止空行、禁止 Markdown 星号/标题/表格，不剧透隐藏剧情。";
+        "3) 输出 2~3 条极简中文短句，总字数控制在 170 字以内，条与条之间仅用单个换行，禁止空行、禁止 Markdown 星号/标题/表格，不剧透隐藏剧情。";
 
     public static string BuildUserPrompt(
         AiPromptPreset preset,
@@ -43,7 +43,7 @@ public static class PromptContextBuilder
             AppendSpecialDayFlags(sb, ctx);
             AppendFocusNpcs(sb, ctx, trackedNpcs, includeSchedule: true);
             AppendTopQuests(sb, quests, maxCount: 2);
-            sb.AppendLine("【本次聚焦：今日顺路动线】请严格按时间先后给 2~3 步顺路安排（现在 -> 09:00后 -> 收尾），围绕今日主轴并避免过早空跑或长途折返。只讲路线与时机。");
+            sb.AppendLine("【本次聚焦：今日顺路动线】请严格按时间先后给 2~3 步顺路安排（现在 -> 09:00后 -> 收尾），围绕今日主轴并避免过早空跑或长途折返。若有多位可送礼的关注 NPC，优先把同方向或同时段（如镇广场/煤矿森林/罗宾家沿线/晚上餐吧）的人串在同一步顺路送完，并在出门前一句提醒从箱子顺手揣哪些礼物；确实反方向的再简短跳过。只讲路线与时机。");
         }
         else if (preset == AiPromptPreset.PriorityAndBundle)
         {
@@ -111,17 +111,26 @@ public static class PromptContextBuilder
         IReadOnlyList<NpcProfile> trackedNpcs,
         bool includeSchedule)
     {
-        var focusNpcs = trackedNpcs.Where(n => n.IsTracked || n.IsBirthdayToday).Take(3).ToList();
+        // 自动过滤今天已送过或本周已满 2 次的 NPC（今日生日除外），最多纳入 6 位便于多 NPC 顺路串联
+        var focusNpcs = trackedNpcs
+            .Where(n => (n.IsTracked || n.IsBirthdayToday) && (n.CanGiftToday || n.IsBirthdayToday))
+            .OrderByDescending(n => n.IsBirthdayToday)
+            .ThenByDescending(n => n.HasOwnedLovedGift)
+            .ThenByDescending(n => n.BackpackGifts.Count > 0 || n.StorageGifts.Count > 0)
+            .Take(6)
+            .ToList();
         if (focusNpcs.Count == 0)
             return;
 
-        sb.AppendLine("【关注 NPC】");
+        sb.AppendLine($"【今日可送礼的关注 NPC（共{focusNpcs.Count}人）】");
         foreach (var npc in focusNpcs)
         {
             string bday = npc.IsBirthdayToday ? "(今日生日)" : "";
-            string readyGift = npc.BackpackGifts.FirstOrDefault()?.DisplayName
-                ?? npc.StorageGifts.FirstOrDefault()?.DisplayName
-                ?? "暂无现成礼物";
+            var bpGift = npc.BackpackGifts.FirstOrDefault();
+            var stGift = npc.StorageGifts.FirstOrDefault();
+            string readyGift = bpGift is not null
+                ? $"{bpGift.DisplayName}(背包)"
+                : (stGift is not null ? $"{stGift.DisplayName}({stGift.SourceLabel})" : "暂无现成礼物");
 
             if (includeSchedule)
             {
