@@ -7,6 +7,7 @@
 #>
 param(
     [switch]$SelfCheck,
+    [switch]$CheckUpdate,
     [string]$GameDirOverride = ""
 )
 
@@ -293,6 +294,16 @@ function Invoke-InstallMod([string]$gameDir, [bool]$keepExistingConfig = $true) 
         Copy-Item -Path (Join-Path $srcAssets "*") -Destination $dstAssets -Recurse -Force
     }
 
+    # 顺手把一键安装/更新向导复制到 Mod 目录内，方便以后收到 SMAPI 更新提示时随时双击在线升级
+    $batSrc = Join-Path (Split-Path -Parent $ScriptDir) "一键安装与配置.bat"
+    if (-not (Test-Path $batSrc)) { $batSrc = Join-Path $ScriptDir "一键安装与配置.bat" }
+    if (Test-Path $batSrc) {
+        Copy-Item -Path $batSrc -Destination $targetDir -Force
+        $dstTools = Join-Path $targetDir "tools"
+        if (-not (Test-Path $dstTools)) { New-Item -ItemType Directory -Path $dstTools -Force | Out-Null }
+        Copy-Item -Path $MyInvocation.MyCommand.Path -Destination (Join-Path $dstTools "PocketJunimoInstaller.ps1") -Force
+    }
+
     if ($null -ne $backupConfig) {
         $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
         [System.IO.File]::WriteAllText($existingConfigPath, $backupConfig, $utf8NoBom)
@@ -558,6 +569,169 @@ function Invoke-UiQuickConfig([string]$gameDir) {
     Write-Ok "外观与交互配置已保存！进游戏立即生效（如已安装 GMCM 也可随时在游戏里切换）。"
 }
 
+function Invoke-OnlineUpdate([string]$gameDir, [bool]$checkOnly = $false) {
+    Write-Host ""
+    Write-Host "---------------- 检查并一键在线更新 (GitHub) ----------------" -ForegroundColor Cyan
+
+    $targetDir = if ($gameDir) { Join-Path $gameDir "Mods\PocketJunimo" } else { "" }
+    $localVerStr = "未安装"
+    $localVerObj = $null
+    if ($targetDir -and (Test-Path (Join-Path $targetDir "manifest.json"))) {
+        try {
+            $mf = Get-Content (Join-Path $targetDir "manifest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+            $localVerStr = [string]$mf.Version
+            [Version]::TryParse($localVerStr, [ref]$localVerObj) | Out-Null
+        } catch {}
+    }
+    Write-Info "本地已安装版本：$localVerStr"
+
+    $proxyUrl = Get-WindowsSystemProxy
+    if ($proxyUrl) { Write-Info "使用 Windows 系统代理：$proxyUrl" }
+    Write-Info "正在向 GitHub 查询最新版本..."
+
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $apiParams = @{
+            Uri             = "https://api.github.com/repos/YuverlAst/PocketJunimo/releases/latest"
+            Method          = "Get"
+            Headers         = @{ "User-Agent" = "PocketJunimo-Updater"; "Accept" = "application/vnd.github+json" }
+            TimeoutSec      = 20
+            UseBasicParsing = $true
+            ErrorAction     = "Stop"
+        }
+        if ($proxyUrl) { $apiParams["Proxy"] = $proxyUrl }
+
+        $webResp = Invoke-WebRequest @apiParams
+        $rawStream = $webResp.RawContentStream
+        if ($null -ne $rawStream -and $rawStream.CanSeek) {
+            $rawStream.Position = 0
+            $reader = New-Object System.IO.StreamReader($rawStream, [System.Text.Encoding]::UTF8)
+            $rawJson = $reader.ReadToEnd()
+            $reader.Dispose()
+        } else {
+            $rawJson = $webResp.Content
+        }
+        $release = $rawJson | ConvertFrom-Json
+    } catch {
+        Write-Err "无法连接到 GitHub：$($_.Exception.Message)"
+        Write-Warn "如当前网络访问 GitHub 受限，可开启代理后重试，或前往 Nexus Mods 手动/用 Vortex 更新："
+        Write-Info "Nexus Mods: https://www.nexusmods.com/stardewvalley/mods/57335"
+        Write-Info "GitHub:     https://github.com/YuverlAst/PocketJunimo/releases/latest"
+        return
+    }
+
+    $remoteTag = [string]$release.tag_name
+    $remoteVerStr = $remoteTag.TrimStart("v", "V")
+    $remoteVerObj = $null
+    [Version]::TryParse($remoteVerStr, [ref]$remoteVerObj) | Out-Null
+
+    $asset = $release.assets | Where-Object { $_.name -like "PocketJunimo-*-Win.zip" } | Select-Object -First 1
+    if ($null -eq $asset) {
+        $asset = $release.assets | Where-Object { $_.name -like "*.zip" } | Select-Object -First 1
+    }
+
+    Write-Ok "GitHub 最新版本：v$remoteVerStr"
+    if ($null -ne $localVerObj -and $null -ne $remoteVerObj -and $localVerObj -ge $remoteVerObj) {
+        Write-Ok "你当前的随身祝尼魔（v$localVerStr）已是最新版本，无需更新！"
+        return
+    }
+
+    if ($checkOnly) {
+        Write-Info "检测到新版本 v$remoteVerStr，交互运行脚本选 [6] 即可一键更新。"
+        return
+    }
+
+    if ($null -eq $asset) {
+        Write-Warn "最新版本未附带压缩包，请前往网页查看：$($release.html_url)"
+        return
+    }
+
+    if ([string]::IsNullOrWhiteSpace($gameDir) -or -not (Test-Path $gameDir)) {
+        $gameDir = Select-CustomGameDir
+        if (-not $gameDir) { return }
+        $targetDir = Join-Path $gameDir "Mods\PocketJunimo"
+    }
+
+    $confirm = Read-Host "  发现新版本 v$remoteVerStr，是否立刻自动下载并更新（保留 config.json）？(Y/N，默认 Y)"
+    if ($confirm -match "^[nN]") {
+        Write-Info "已取消更新。"
+        return
+    }
+
+    if (Test-GameRunning) {
+        Write-Warn "检测到《星露谷物语》正在运行，请先退出游戏再按回车继续（输入 Q 取消）。"
+        $ans = Read-Host "  确认已退出游戏后按回车继续"
+        if ($ans -match "^[qQ]" -or (Test-GameRunning)) {
+            Write-Err "游戏仍在运行，已取消更新。"
+            return
+        }
+    }
+
+    $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("PocketJunimoUpdate_" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+    $zipFile  = Join-Path $tempRoot $asset.name
+    $extDir   = Join-Path $tempRoot "extracted"
+    New-Item -ItemType Directory -Path $extDir -Force | Out-Null
+
+    try {
+        Write-Info "正在下载 $($asset.name)..."
+        $dlParams = @{
+            Uri             = $asset.browser_download_url
+            OutFile         = $zipFile
+            Headers         = @{ "User-Agent" = "PocketJunimo-Updater" }
+            TimeoutSec      = 60
+            UseBasicParsing = $true
+            ErrorAction     = "Stop"
+        }
+        if ($proxyUrl) { $dlParams["Proxy"] = $proxyUrl }
+        Invoke-WebRequest @dlParams
+
+        Write-Info "正在解压并安全覆盖升级..."
+        Expand-Archive -Path $zipFile -DestinationPath $extDir -Force
+
+        $newModDir = Join-Path $extDir "PocketJunimo"
+        if (-not (Test-Path (Join-Path $newModDir "PocketJunimo.dll"))) {
+            throw "下载的压缩包结构异常，未找到 PocketJunimo.dll。"
+        }
+
+        $backupConfig = $null
+        $cfgPath = Join-Path $targetDir "config.json"
+        if (Test-Path $cfgPath) {
+            $backupConfig = [System.IO.File]::ReadAllText($cfgPath, [System.Text.Encoding]::UTF8)
+        }
+        if (-not (Test-Path $targetDir)) { New-Item -ItemType Directory -Path $targetDir -Force | Out-Null }
+
+        Copy-Item -Path (Join-Path $newModDir "PocketJunimo.dll") -Destination $targetDir -Force
+        Copy-Item -Path (Join-Path $newModDir "manifest.json") -Destination $targetDir -Force
+        if (Test-Path (Join-Path $newModDir "assets")) {
+            $dstAssets = Join-Path $targetDir "assets"
+            if (-not (Test-Path $dstAssets)) { New-Item -ItemType Directory -Path $dstAssets -Force | Out-Null }
+            Copy-Item -Path (Join-Path $newModDir "assets\*") -Destination $dstAssets -Recurse -Force
+        }
+
+        # 同步刷新内置安装向导本身
+        if (Test-Path (Join-Path $extDir "一键安装与配置.bat")) {
+            Copy-Item -Path (Join-Path $extDir "一键安装与配置.bat") -Destination $targetDir -Force
+        }
+        if (Test-Path (Join-Path $extDir "tools\PocketJunimoInstaller.ps1")) {
+            $dstTools = Join-Path $targetDir "tools"
+            if (-not (Test-Path $dstTools)) { New-Item -ItemType Directory -Path $dstTools -Force | Out-Null }
+            Copy-Item -Path (Join-Path $extDir "tools\PocketJunimoInstaller.ps1") -Destination $dstTools -Force
+        }
+
+        if ($null -ne $backupConfig) {
+            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllText($cfgPath, $backupConfig, $utf8NoBom)
+        }
+
+        Write-Ok "已成功在线更新到 v$remoteVerStr！你的 config.json（API Key 与关注人物）已完整保留。"
+    } catch {
+        Write-Err "在线更新失败：$($_.Exception.Message)"
+        Write-Info "你也可以手动下载最新包后用 [1] 覆盖升级：https://github.com/YuverlAst/PocketJunimo/releases/latest"
+    } finally {
+        if (Test-Path $tempRoot) { Remove-Item -Path $tempRoot -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 function Invoke-UninstallMod([string]$gameDir) {
     if ([string]::IsNullOrWhiteSpace($gameDir) -or -not (Test-Path $gameDir)) {
         Write-Err "游戏目录不存在：$gameDir"
@@ -670,6 +844,10 @@ if ($SelfCheck) {
     Show-EnvironmentStatus $detectedGameDir
     exit 0
 }
+if ($CheckUpdate) {
+    Invoke-OnlineUpdate -gameDir $detectedGameDir -checkOnly $true
+    exit 0
+}
 
 while ($true) {
     Write-Host ""
@@ -683,7 +861,8 @@ while ($true) {
     Write-Host "  [2] 自定义安装（手动选择游戏目录 / 可选重置配置）"
     Write-Host "  [3] 配置 AI 深度参谋 + 一键测试连接"
     Write-Host "  [4] 快速自定义外观（主题配色 / 左右停靠 / 字号 / 晨间推送）"
-    Write-Host "  [5] 卸载随身祝尼魔（干净移除，可选备份配置）" -ForegroundColor DarkYellow
+    Write-Host "  [5] 检查并一键在线更新（自动从 GitHub 拉取最新版）" -ForegroundColor Cyan
+    Write-Host "  [6] 卸载随身祝尼魔（干净移除，可选备份配置）" -ForegroundColor DarkYellow
     Write-Host "  [0] 退出"
     Write-Host ""
 
@@ -717,6 +896,9 @@ while ($true) {
             if ($detectedGameDir) { Invoke-UiQuickConfig $detectedGameDir }
         }
         "5" {
+            Invoke-OnlineUpdate -gameDir $detectedGameDir -checkOnly $false
+        }
+        "6" {
             if (-not $detectedGameDir) { $detectedGameDir = Select-CustomGameDir }
             if ($detectedGameDir) { Invoke-UninstallMod $detectedGameDir }
         }
@@ -725,7 +907,7 @@ while ($true) {
             break
         }
         default {
-            Write-Warn "无效选项，请输入 0~5。"
+            Write-Warn "无效选项，请输入 0~6。"
         }
     }
     if ($op -eq "0") { break }

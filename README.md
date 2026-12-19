@@ -117,14 +117,27 @@
 
 ---
 
+## 快捷更新方法
+
+当启动游戏时 SMAPI 控制台提示 **PocketJunimo 有新版本** 时，可按以下任一方式无痛升级（均会自动保留你的 `config.json` 配置）：
+
+- **方式 A：脚本一键在线更新（推荐）**
+  - 先退出游戏，双击 `Mods\PocketJunimo\一键安装与配置.bat`（安装时会自动保留一份在 Mod 目录内，不用到处找原压缩包），输入 **`5`** 回车即可自动从 GitHub 检测、下载并覆盖升级。
+- **方式 B：Vortex / MO2 管理器一键更新（Nexus Mods 用户）**
+  - 在管理器内点击检查更新并覆盖即可。
+- **方式 C：手动覆盖升级**
+  - 下载最新版压缩包后解压运行 `一键安装与配置.bat` 选 **`1`**，或手动覆盖 `PocketJunimo.dll`、`manifest.json` 与 `assets/`（保留 `config.json` 即可）。
+
+---
+
 ## 卸载方法（二选一）
 
 > 本 Mod 不修改任何游戏存档数据，随时可以零残留安全卸载，绝不影响你的存档、SMAPI 或其他 Mod。
 
 ### 方法 A：一键脚本卸载（推荐）
 
-1. 先退出《星露谷物语》，双击解压目录中的 **`一键安装与配置.bat`**。
-2. 输入 **`5`** 回车，按提示输入 **`Y`** 确认卸载。
+1. 先退出《星露谷物语》，双击 `Mods\PocketJunimo\一键安装与配置.bat`（或原解压目录中的脚本）。
+2. 输入 **`6`** 回车，按提示输入 **`Y`** 确认卸载。
 3. 卸载前可选择是否将 `config.json`（含你的 API Key 与关注人物）备份到桌面（`PocketJunimo-config-backup.json`），随后脚本会干净移除 `Mods\PocketJunimo`。
 
 ### 方法 B：手动卸载
@@ -235,11 +248,19 @@ Mod 会自动读取 Windows「系统代理」设置；请确认你的代理工�
 - **Option A — One-Click Windows Installer (Recommended)**: Download `PocketJunimo-v1.0.1-Win.zip` from [Releases](https://github.com/YuverlAst/PocketJunimo/releases/latest), extract all files, double-click **`一键安装与配置.bat`**, and enter **`1`** (auto-detects Steam path, checks SMAPI/GMCM, preserves existing `config.json` on upgrades). Use **`2`** for GOG / Xbox / custom folders.
 - **Option B — Manual Install**: Extract the zip and copy the **`PocketJunimo`** folder into `<Stardew Valley>\Mods\` so `Mods\PocketJunimo\manifest.json` exists.
 
+### Quick Update
+
+When SMAPI notifies you that a new version of **PocketJunimo** is available, update painlessly without losing `config.json`:
+
+- **Option A — One-Click Online Update (Recommended)**: Close the game, double-click `Mods\PocketJunimo\一键安装与配置.bat` (kept inside your mod folder automatically), and enter **`5`** to auto-fetch and install the latest GitHub release while preserving `config.json`.
+- **Option B — Mod Manager (Nexus Mods)**: Click **Update** directly in Vortex / MO2.
+- **Option C — Manual Upgrade**: Download the new zip and run option **`1`** in the installer, or overwrite `PocketJunimo.dll`, `manifest.json`, and `assets/` while keeping `config.json`.
+
 ### Uninstallation
 
 > PocketJunimo never modifies save files and can be removed cleanly at any time without affecting your saves, SMAPI, or other mods.
 
-- **Option A — One-Click Script Uninstall**: Close the game, double-click **`一键安装与配置.bat`**, enter **`5`**, and confirm with **`Y`** (optionally backs up `config.json` to your Desktop).
+- **Option A — One-Click Script Uninstall**: Close the game, double-click **`一键安装与配置.bat`**, enter **`6`**, and confirm with **`Y`** (optionally backs up `config.json` to your Desktop).
 - **Option B — Manual Uninstall**: Close the game and delete `<Stardew Valley>\Mods\PocketJunimo`.
 
 ### Controls

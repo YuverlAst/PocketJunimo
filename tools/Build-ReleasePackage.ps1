@@ -31,9 +31,12 @@ $StageDir = Join-Path $DistRoot $StageName
 $ZipPath  = Join-Path $DistRoot "$StageName-Win.zip"
 
 Write-Host "[2/4] 组装开箱即用发布目录：$StageDir" -ForegroundColor Cyan
-if (Test-Path $StageDir) { Remove-Item -Path $StageDir -Recurse -Force }
-if (Test-Path $ZipPath)  { Remove-Item -Path $ZipPath -Force }
-New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
+if (Test-Path $StageDir) {
+    Get-ChildItem -Path $StageDir -Force | Remove-Item -Recurse -Force
+} else {
+    New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
+}
+if (Test-Path $ZipPath) { Remove-Item -Path $ZipPath -Force }
 
 $ModStage = Join-Path $StageDir "PocketJunimo"
 $ToolsStage = Join-Path $StageDir "tools"
