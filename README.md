@@ -1,25 +1,81 @@
-# 随身祝尼魔（PocketJunimo）
+<div align="center">
 
-> 《星露谷物语》1.6 轻量化、防剧透的随身游戏助手。  
-> 不用一边搓手柄一边切屏查攻略：起床自动推送今日重点，随时一键呼出“像素小手机”，查看天气运势、节日节点、任务库存、意向 NPC 日程与礼物，以及可选的多模型 AI 参谋建议。
+# 随身祝尼魔 · PocketJunimo
+
+**《星露谷物语》1.6 轻量化、防剧透、不切屏的随身游戏助手**
+
+[![Release](https://img.shields.io/github/v/release/YuverlAst/PocketJunimo?label=最新版本&color=267A4B)](https://github.com/YuverlAst/PocketJunimo/releases/latest)
+[![Stardew Valley](https://img.shields.io/badge/Stardew%20Valley-1.6+-286A9E)](https://www.stardewvalley.net/)
+[![SMAPI](https://img.shields.io/badge/SMAPI-4.0+-634B9E)](https://smapi.io/)
+[![License](https://img.shields.io/badge/License-MIT-B57214)](LICENSE)
+
+*不用一边搓手柄一边划手机切屏查攻略：起床自动推送今日重点，随时呼出 16-bit 像素小手机，查看天气运势、节日节点、任务库存、NPC 日程与箱子礼物，以及可选的多模型 AI 顺路参谋。*
+
+**[前往 Releases 下载最新版本](https://github.com/YuverlAst/PocketJunimo/releases/latest)** · **[快速安装指南](#安装方法二选一)** · **[按键操作一览](#按键操作一览)** · **[AI 费用说明](#ai-参谋费用透明说明)**
+
+<br/>
+
+![随身祝尼魔主界面实机预览](docs/screenshots/hero-today.png)
+
+</div>
 
 ---
 
-## 核心特色
+## 为什么做这个 Mod？
 
-- **开箱即用、本地功能 100% 免费离线**：晨间简报、任务与全图箱子库存扫描、NPC 日程与礼物匹配全部在本地运行，**不填任何 API Key 也能完整使用**。
-- **渐进防剧透（1/3 → 2/3 → 3/3）**：默认只给方向线索，点一下卡片展开获取方法，再点一下看策略建议，不破坏探索开荒乐趣。
-- **手柄 + 键鼠原生双模**：全程支持手柄与键鼠无缝切换，专为沙发手柄党优化。
-- **可选多模型 AI 深度参谋**：仅在你手动点击「参谋」页按钮时才发请求，平时零消耗；支持 DeepSeek、通义千问、Kimi、智谱、Gemini、OpenAI、Claude、本地 Ollama 等。
-- **外观一键自定义**：内置 4 套配色主题（钢蓝金属 / 复古炭灰 / 浅银护眼 / 星露暖木）、左右停靠、3 档字号与宽度调节，小白不用碰代码或 JSON。
+玩《星露谷物语》时，一边握着手柄、一边切屏翻 B站/小黑盒/Wiki 查攻略非常破坏沉浸感；但如果直接看保姆级图文剧透，又会失去开荒探索的乐趣。
+
+**随身祝尼魔（PocketJunimo）** 希望成为你兜里安静的小帮手：
+- **本地功能 100% 免费离线可用**：晨间推送、全图背包/箱子库存扫描、任务渐进提示、NPC 日程与礼物匹配全部在本地零费用运行，**不填任何 API Key 也能完整使用**。
+- **渐进防剧透（`1/3` → `2/3` → `3/3`）**：默认只给方向线索，点一下展开获取方法，再点一下看策略建议，绝不一口气剧透到底。
+- **原生手柄 + 键鼠双模**：停靠屏幕左侧避开时钟与体力条，全程支持手柄 `R3` / `LB+Y` / 十字键流畅操作。
+- **可选多模型 AI 深度参谋**：仅在你主动触发时才发请求，结合当前时间、体力、步行/骑马耗时、商店开门时间与 NPC 动线给出 2~3 句克制建议。
+- **开箱即用**：内置小白一键安装与配置向导（含 AI 一键测通），支持游戏内 4 套配色主题、左右停靠、3 档字号实时切换。
+
+---
+
+## 实机界面预览
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/morning-briefing.png" alt="晨间锁屏推送" /><br/>
+      <b>晨间锁屏推送</b><br/>
+      <sub>起床自动汇总天气运势、特殊节点、追踪任务与关注 NPC 线索</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/quests-progressive.png" alt="任务渐进防剧透" /><br/>
+      <b>任务追踪与渐进防剧透（1/3 → 3/3）</b><br/>
+      <sub>实时扫描背包/仓库库存、目标 NPC 今日日程与分步线索</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/npc-gifts.png" alt="人物日程与礼物匹配" /><br/>
+      <b>意向 NPC 日程与全图礼物匹配</b><br/>
+      <sub>原生像素红心 + 背包/仓库箱子可送礼物定位 + 暂无但最爱清单</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/ai-advisor.png" alt="AI 深度参谋" /><br/>
+      <b>可选 AI 顺路参谋（结合路程与 NPC 动线）</b><br/>
+      <sub>区分今日动线 / 近期防错过 / 资源取舍，几句话直给重点</sub>
+    </td>
+  </tr>
+</table>
+
+<div align="center">
+  <img src="docs/screenshots/theme-warmwood.png" width="76%" alt="星露暖木主题与 3/3 展开预览" /><br/>
+  <b>内置 4 套一键配色主题（上图为「星露暖木」主题 + 3/3 策略展开）</b><br/>
+  <sub>支持钢蓝金属（默认）/ 复古炭灰 / 浅银护眼 / 星露暖木 / 自定义 <code>theme.json</code></sub>
+</div>
 
 ---
 
 ## 前置要求
 
-1. **《星露谷物语》1.6+**（当前专为 1.6 原版优化）
+1. **《星露谷物语》1.6+**（当前专为 1.6 原版优化；游戏与 SMAPI 自带运行环境，无需额外装 .NET）
 2. **[SMAPI 4.0+](https://smapi.io/)**（必需，星露谷 Mod 加载器）
-3. **[Generic Mod Config Menu (GMCM)](https://www.nexusmods.com/stardewvalley/mods/5098)**（可选，强烈推荐——装了之后可在游戏内可视化切换主题、改按键、填 API Key）
+3. **[Generic Mod Config Menu (GMCM)](https://www.nexusmods.com/stardewvalley/mods/5098)**（可选，强烈推荐——可在游戏内一键切换主题、字号、按键与 AI 设置）
 
 ---
 
@@ -27,16 +83,15 @@
 
 ### 方法 A：一键快速安装（推荐小白）
 
-1. 将下载的发布压缩包**完整解压**到任意文件夹。
-2. 双击 **`一键安装与配置.bat`**。
-3. 输入 **`1`** 回车，脚本会自动找到你的 Steam 星露谷目录、检查 SMAPI / GMCM、部署 Mod，并在升级时**自动保留你的旧配置**。
-4. 如果你的游戏装在非默认位置（如 GOG / Xbox / 自定义盘符），输入 **`2`** 选择**自定义安装**并点选游戏目录即可。
+1. 前往 **[Releases 页面](https://github.com/YuverlAst/PocketJunimo/releases/latest)** 下载 `PocketJunimo-v1.0.0-Win.zip` 并**完整解压**。
+2. 双击解压目录里的 **`一键安装与配置.bat`**。
+3. 输入 **`1`** 回车，向导会自动识别 Steam 星露谷目录、检测 SMAPI / GMCM、完成部署，并在升级时**自动保留你原有的 `config.json`**。
+4. 如需手动指定 GOG / Xbox / 非默认目录，输入 **`2`** 选择**自定义安装**。
 
 ### 方法 B：传统手动安装（老玩家）
 
-1. 解压发布压缩包。
-2. 将里面的 **`PocketJunimo`** 文件夹完整复制到 `<星露谷游戏目录>\Mods\` 下。
-3. 确认路径结构为：`Mods\PocketJunimo\manifest.json`（不要多套一层文件夹）。
+1. 解压发布压缩包，将里面的 **`PocketJunimo`** 文件夹复制到 `<星露谷游戏目录>\Mods\`。
+2. 确认目录结构为：`Mods\PocketJunimo\manifest.json`（不要多套一层文件夹）。
 
 ---
 
@@ -51,46 +106,54 @@
 | 追踪任务 / 关注 NPC | 点击卡片右上角按钮 | `X` |
 | 晨间推送切换关注 NPC | 点击最下方关注人物行，或 `Q` / `E` | `LB` / `RB` |
 | 收起界面 | `ESC` / 鼠标右键 / 点击底部 Home 键 | `B` / `Start` |
-| 热重载自定义主题 | `F5`（改完 `assets/theme.json` 免重启生效） | — |
+| 热重载自定义主题 | `F5`（修改 `assets/theme.json` 免重启生效） | — |
 
 ---
 
-## 如何配置 AI 深度参谋（可选）
+## AI 参谋配置与费用说明（可选）
 
-> 再次提醒：**不配置 AI 也可以正常使用「今日 / 任务 / 人物」全部本地功能。**
+> **不配任何 AI 也能 100% 免费使用「今日 / 任务 / 人物」全部本地功能。**
 
-### 方式 1：用自带向导一键配置 + 测试连通（最推荐）
-1. 双击 **`一键安装与配置.bat`**，输入 **`3`**。
-2. 按编号选择服务商（国内玩家推荐选 `1. DeepSeek`，直连稳定且每次仅消耗极少费用；使用 Gemini / OpenAI / Claude 等海外服务时会自动读取 Windows 系统代理）。
-3. 粘贴你的 API Key，模型名直接回车用推荐默认即可。
-4. 按提示选择 **「一键测试连接」**，当场确认联通后再进游戏。
+### 快速配置
+- **方式 1（推荐）**：双击 **`一键安装与配置.bat`** → 输入 **`3`** → 选服务商并粘贴 API Key → 当场点击 **「一键测试连接」** 确认畅通再进游戏。
+- **方式 2**：在游戏内打开 GMCM（Mod 设置）→ **PocketJunimo** → 填入服务商与 API Key 保存即可。
+- 原生支持：**DeepSeek（推荐·国内直连）**、通义千问、Kimi、智谱、Google Gemini（自动读 Windows 系统代理）、OpenAI、Claude、OpenRouter、本地 Ollama 与自定义中转站。
 
-### 方式 2：在游戏内 GMCM 菜单配置
-打开游戏标题页左下角齿轮（Mod 设置）→ 找到 **PocketJunimo** → 在「AI 深度参谋」分区选择服务商并粘贴 API Key，点保存即可。
+### AI 参谋费用透明说明
+本 Mod 已对上下文做极致压缩并关闭多余思考消耗（单次约 500 输入 + 200 输出 Token，平时不点按钮 **0 消耗**）：
 
-> **隐私说明**：你的 API Key 仅保存在你自己电脑的 `Mods\PocketJunimo\config.json` 中，Mod 只在你手动点击参谋按钮时向你选定的服务商发请求，不会上传任何第三方服务器。分享存档或打包 Mods 时请勿附带 `config.json`。
+| 模型方案 | 单次点击约花费 | 点 100 次（玩完一整游戏年） | 说明 |
+| :--- | :--- | :--- | :--- |
+| **DeepSeek（国内直连）** | 约 **0.0014 ~ 0.0028 元** | 约 **0.14 ~ 0.28 元** | 充 1 元够点 350~700 次，夜间/周末低谷半价 |
+| **Google Gemini（AI Studio 免费层）** | **0 元** | **0 元** | 免费额度内零费用（需系统代理） |
+| **本地 Ollama** | **0 元** | **0 元** | 完全离线运行 |
 
----
-
-## 如何自定义外观
-
-- **游戏内（已装 GMCM）**：打开 Mod 设置 → **PocketJunimo** → 「外观与排版」分组，可直接切换：
-  - **机身与配色主题**：钢蓝金属（默认）/ 复古炭灰 / 浅银护眼 / 星露暖木 / 自定义
-  - **停靠位置**：屏幕左侧（默认，避开时钟）/ 屏幕右侧
-  - **界面字号档位**：紧凑 / 标准 / 大号护眼
-  - **面板宽度**：`360 ~ 480 px` 滑块调节
-- **未装 GMCM**：双击 **`一键安装与配置.bat`**，输入 **`4`** 即可快速切换主题、停靠位置与字号。
-- **进阶玩家**：将主题选为 `自定义（读取 theme.json）`，直接编辑 `Mods\PocketJunimo\assets\theme.json`，游戏内按 **`F5`** 免重启实时预览。
+> **隐私安全**：你的 API Key 仅保存在本机 `Mods\PocketJunimo\config.json` 中，仅在你主动触发参谋按钮时直连你选定的服务商。分享存档或打包 Mods 时请勿附带 `config.json`。
 
 ---
 
-## 当前攻略库覆盖范围
+## 常见问题（FAQ）
 
-- 专为 **《星露谷物语》1.6 原版** 优化：内置第 1 年核心农事/换季/节日/绿雨/书商/沙漠节节点、22 个主线/信件/寻物任务 3 级防剧透指引、13 种高焦虑鱼类条件与提示。
-- 暂未针对 SVE / RSV 等大型剧情拓展 Mod 做专属攻略库适配（基础任务库存与 NPC 礼物匹配仍可通用）。
+<details>
+<summary><b>1. 没有安装 GMCM 能改外观配色和字号吗？</b></summary>
+<br/>
+可以！双击发布包里的 <code>一键安装与配置.bat</code>，输入 <code>4</code> 即可选择配色主题、左右停靠、字号档位和晨间推送策略；进阶玩家也可以直接编辑 <code>Mods\PocketJunimo\assets\theme.json</code> 并在游戏里按 <code>F5</code> 热重载。
+</details>
+
+<details>
+<summary><b>2. 支持 SVE / RSV 等大型剧情拓展 Mod 吗？</b></summary>
+<br/>
+基础的每日天气运势、任务库存扫描、NPC 日程与箱子礼物匹配均直接读取游戏实时数据，可以通用；内置的防剧透攻略库目前专为 <b>1.6 原版第 1 年核心节点、22 个主线/寻物任务与 13 种高焦虑鱼类</b> 编写，暂未针对大型拓展 Mod 做专属攻略适配。
+</details>
+
+<details>
+<summary><b>3. 使用海外模型（Gemini / OpenAI / Claude）超时怎么办？</b></summary>
+<br/>
+Mod 会自动读取 Windows「系统代理」设置；请确认你的代理工具已开启系统代理，或在 GMCM / 配置向导的「代理地址」栏手动填写（如 <code>http://127.0.0.1:10808</code>）。国内直连推荐直接使用 DeepSeek。
+</details>
 
 ---
 
 ## 许可协议
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目由 **Everyu** 制作，基于 [MIT License](LICENSE) 开源。欢迎提 Issue 或 PR 一起完善 1.6 攻略库！
