@@ -6,7 +6,7 @@
   "UniqueID": "Everyu.PocketJunimo",
   "EntryDll": "PocketJunimo.dll",
   "MinimumApiVersion": "4.0.0",
-  "UpdateKeys": [],
+  "UpdateKeys": [ "GitHub:YuverlAst/PocketJunimo" ],
   "Dependencies": [
     {
       "UniqueID": "spacechase0.GenericModConfigMenu",
