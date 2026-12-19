@@ -761,9 +761,10 @@ public sealed class AdvisorCoreTests
         };
 
         string prompt = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.TodayRoute, ctx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), new[] { leah });
-        Assert.Contains("[不可进:需≥2心且10:00开门，12:00去煤矿森林可遇]", prompt);
+        Assert.Contains("[当前不可见(需≥2心且10:00开门)，最早12:00去煤矿森林可遇，此前切勿安排]", prompt);
+        Assert.DoesNotContain("现于莉亚小屋", prompt);
         Assert.Contains("每步必须以具体游戏参考时间开头", prompt);
-        Assert.Contains("严禁安排去标有[不可进]的室内地点", prompt);
+        Assert.Contains("严禁安排去标有[当前不可见]或[今日全程不可见]的 NPC", prompt);
     }
 
     private sealed class StubHandler : HttpMessageHandler

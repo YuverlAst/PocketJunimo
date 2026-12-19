@@ -45,7 +45,7 @@ public static class PromptContextBuilder
             AppendSpecialDayFlags(sb, ctx);
             AppendFocusNpcs(sb, ctx, trackedNpcs, includeSchedule: true);
             AppendTopQuests(sb, quests, maxCount: 2);
-            sb.AppendLine("【本次聚焦：今日顺路动线】请输出 2~3 步，每步必须以具体游戏参考时间开头（如 09:10 / 09:40 / 10:20），围绕今日主轴避免空跑折返。硬规矩：严禁安排去标有[不可进]的室内地点（必须等其标注的可遇时间再顺路，或直接跳过）；周初不顺路或无合适日常礼可跳过，周五/周六优先补满；用无冲突日常礼串送同方向 NPC 并避开慎送品。只讲时间、路线与拿礼。");
+            sb.AppendLine("【本次聚焦：今日顺路动线】请输出 2~3 步，每步必须以具体游戏参考时间开头（如 09:10 / 09:40 / 10:20），围绕今日主轴避免空跑折返。硬规矩：严禁安排去标有[当前不可见]或[今日全程不可见]的 NPC（必须等其标注的最早可遇时间再顺路，此前切勿安排，或直接跳过）；周初不顺路或无合适日常礼可跳过，周五/周六优先补满；用无冲突日常礼串送同方向 NPC 并避开慎送品。只讲时间、路线与拿礼。");
         }
         else if (preset == AiPromptPreset.PriorityAndBundle)
         {
@@ -190,10 +190,18 @@ public static class PromptContextBuilder
             {
                 if (!npc.CanMeetNow)
                 {
-                    string meetInfo = string.IsNullOrWhiteSpace(npc.EarliestMeetHint)
-                        ? "暂不可见"
-                        : npc.EarliestMeetHint;
-                    sb.AppendLine($"- {npc.DisplayName}{bday}({weekQuota})：现于{npc.CurrentLocationName}[不可进:{npc.AccessBlockReason}，{meetInfo}]，可送:{readyGift}");
+                    if (npc.IsUnreachableToday)
+                    {
+                        sb.AppendLine($"- {npc.DisplayName}{bday}({weekQuota})：[今日全程不可见({npc.AccessBlockReason})，直接跳过]");
+                    }
+                    else
+                    {
+                        string meetInfo = string.IsNullOrWhiteSpace(npc.EarliestMeetHint)
+                            ? "暂不可见"
+                            : npc.EarliestMeetHint;
+                        // 故意不写当前被锁室内地点与开门时间，防止小模型惯性脑补“开门后就能进卧室”
+                        sb.AppendLine($"- {npc.DisplayName}{bday}({weekQuota})：[当前不可见({npc.AccessBlockReason})，最早{meetInfo}，此前切勿安排]，可送:{readyGift}");
+                    }
                 }
                 else
                 {

@@ -266,7 +266,7 @@ public static class LocationAccessEvaluator
                     string hint = sameMapHall
                         ? $"{AdvisorRuleEngine.FormatTime(stop.TimeOfDay)}出卧室在{stop.LocationDisplayName}可遇"
                         : $"{AdvisorRuleEngine.FormatTime(stop.TimeOfDay)}去{stop.LocationDisplayName}可遇";
-                    string reason = nowAccess.CanEnter ? "未满2心进不了卧室" : $"{nowAccess.BlockReason}且进不了卧室";
+                    string reason = "未满2心进不了卧室";
                     return new NpcMeetabilityResult(false, reason, hint, false);
                 }
             }

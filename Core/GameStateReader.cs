@@ -583,6 +583,21 @@ public sealed class GameStateReader
         var lockedDoors = new bool[w, h];
         bool hasLockedDoors = false;
 
+        // 预先把 location.interiorDoors 里的门备份瓦片收集起来（运行时门若处于打开状态，Buildings 层瓦片会被临时移除，但 door.Tile 永久保留 Action）
+        var interiorDoorActions = new Dictionary<Point, string>();
+        try
+        {
+            foreach (var door in location.interiorDoors.Doors)
+            {
+                if (door?.Tile is not null && door.Tile.Properties.TryGetValue("Action", out var dAct) && !string.IsNullOrWhiteSpace(dAct?.ToString()))
+                    interiorDoorActions[door.Position] = dAct.ToString();
+            }
+        }
+        catch
+        {
+            // 兼容无门地图
+        }
+
         for (int x = 0; x < w; x++)
         {
             for (int y = 0; y < h; y++)
@@ -591,6 +606,8 @@ public sealed class GameStateReader
                 string? action = null;
                 if (bldTile is not null && bldTile.Properties.TryGetValue("Action", out var actProp))
                     action = actProp?.ToString();
+                if (string.IsNullOrWhiteSpace(action) && interiorDoorActions.TryGetValue(new Point(x, y), out string? doorAct))
+                    action = doorAct;
                 if (string.IsNullOrWhiteSpace(action))
                     action = location.doesTileHaveProperty(x, y, "Action", "Buildings");
 
