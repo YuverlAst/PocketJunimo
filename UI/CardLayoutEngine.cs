@@ -54,6 +54,14 @@ public sealed class CardLayoutResult
 /// </summary>
 public static class CardLayoutEngine
 {
+    // 中文排版避头点集合：绝不允许出现在行首
+    private static readonly HashSet<char> NoLineStartChars = new(
+        "，。、；：！？,.;:!?）)】」』》〉)%％");
+
+    // 避尾点集合：尽量不孤立留在行尾
+    private static readonly HashSet<char> NoLineEndChars = new(
+        "（(【[「『《〈");
+
     public static List<string> WrapText(
         string text,
         float scale,
@@ -73,28 +81,154 @@ public static class CardLayoutEngine
                 continue;
             }
 
-            var current = new StringBuilder();
-            foreach (char ch in para)
-            {
-                string candidate = current.ToString() + ch;
-                if (current.Length > 0 && measure(candidate, scale).Width > maxWidth)
-                {
-                    lines.Add(current.ToString());
-                    current.Clear();
-                    if (!char.IsWhiteSpace(ch))
-                        current.Append(ch);
-                }
-                else
-                {
-                    current.Append(ch);
-                }
-            }
-
-            if (current.Length > 0)
-                lines.Add(current.ToString());
+            var paraLines = WrapParagraphSmart(para, scale, maxWidth, measure);
+            lines.AddRange(paraLines);
         }
 
         return lines;
+    }
+
+    private static List<string> WrapParagraphSmart(
+        string para,
+        float scale,
+        int maxWidth,
+        Func<string, float, TextBoxMetrics> measure)
+    {
+        var lines = new List<string>();
+        var tokens = TokenizeAtomicUnits(para);
+        var current = new StringBuilder();
+
+        foreach (string token in tokens)
+        {
+            string candidate = current.ToString() + token;
+            if (current.Length > 0 && measure(candidate, scale).Width > maxWidth)
+            {
+                string lineStr = current.ToString();
+
+                // 1. 避头点处理：若新 token 以禁行首标点开头，从上一行末尾拽 1 个字下来陪它
+                if (token.Length > 0 && NoLineStartChars.Contains(token[0]) && lineStr.Length >= 2)
+                {
+                    char pulled = lineStr[^1];
+                    lineStr = lineStr.Substring(0, lineStr.Length - 1);
+                    lines.Add(lineStr.TrimEnd());
+                    current.Clear();
+                    current.Append(pulled);
+                    current.Append(token);
+                    continue;
+                }
+
+                // 2. 避尾点处理：若上一行以左括号/左引号结尾，把它移到下一行开头
+                if (lineStr.Length >= 2 && NoLineEndChars.Contains(lineStr[^1]))
+                {
+                    char opener = lineStr[^1];
+                    lineStr = lineStr.Substring(0, lineStr.Length - 1);
+                    lines.Add(lineStr.TrimEnd());
+                    current.Clear();
+                    current.Append(opener);
+                    if (!string.IsNullOrWhiteSpace(token))
+                        current.Append(token);
+                    continue;
+                }
+
+                lines.Add(lineStr.TrimEnd());
+                current.Clear();
+                if (!string.IsNullOrWhiteSpace(token))
+                    current.Append(token.TrimStart());
+            }
+            else
+            {
+                current.Append(token);
+            }
+        }
+
+        if (current.Length > 0)
+            lines.Add(current.ToString().TrimEnd());
+
+        // 3. 防孤字（Anti-Widow）：若最后一行仅剩 1~2 个可见字符，从上一行匀 2 个字下来平衡观感
+        RebalanceWidowLine(lines, scale, maxWidth, measure);
+        return lines;
+    }
+
+    /// <summary>
+    /// 把短括号进度如 "(1/3)" 及连续数字/英文小词作为原子块，避免被从中间劈成两行。
+    /// </summary>
+    private static List<string> TokenizeAtomicUnits(string text)
+    {
+        var tokens = new List<string>();
+        int i = 0;
+        while (i < text.Length)
+        {
+            // 保护形如 (1/3) / (2/3) / (最爱) 这类短括号整体不被劈断
+            if (text[i] is '(' or '（')
+            {
+                int close = text.IndexOfAny(new[] { ')', '）' }, i + 1);
+                if (close > i && close - i <= 6)
+                {
+                    tokens.Add(text.Substring(i, close - i + 1));
+                    i = close + 1;
+                    continue;
+                }
+            }
+
+            // 保护短 ASCII 数字/时间词（如 09:00、21天 里的 21、1/3）不被拦腰切断
+            if (text[i] is >= '0' and <= '9')
+            {
+                int start = i;
+                while (i < text.Length && (text[i] is >= '0' and <= '9' || text[i] is ':' or '/' or '.' or '%'))
+                    i++;
+                if (i - start <= 8)
+                {
+                    tokens.Add(text.Substring(start, i - start));
+                    continue;
+                }
+                // 超长则回退逐字
+                i = start;
+            }
+
+            tokens.Add(text[i].ToString());
+            i++;
+        }
+        return tokens;
+    }
+
+    private static void RebalanceWidowLine(
+        List<string> lines,
+        float scale,
+        int maxWidth,
+        Func<string, float, TextBoxMetrics> measure)
+    {
+        if (lines.Count < 2)
+            return;
+
+        string prev = lines[^2];
+        string last = lines[^1];
+        int visibleLast = last.Trim().Length;
+
+        if (visibleLast > 2 || visibleLast == 0 || prev.Length < 6)
+            return;
+
+        // 尝试从上一行末尾挪 2 个（或 1 个）字到最后一行，确保新行首不是禁头标点且不超宽
+        for (int take = 2; take >= 1; take--)
+        {
+            if (prev.Length - take < 4)
+                continue;
+
+            string moved = prev.Substring(prev.Length - take);
+            if (NoLineStartChars.Contains(moved[0]))
+                continue;
+
+            string newPrev = prev.Substring(0, prev.Length - take).TrimEnd();
+            if (newPrev.Length > 0 && NoLineEndChars.Contains(newPrev[^1]))
+                continue;
+
+            string newLast = moved.TrimStart() + last;
+            if (measure(newLast, scale).Width <= maxWidth)
+            {
+                lines[^2] = newPrev;
+                lines[^1] = newLast;
+                return;
+            }
+        }
     }
 
     public static CardLayoutResult LayoutCard(

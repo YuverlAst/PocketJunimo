@@ -749,12 +749,12 @@ public sealed class PocketPhoneMenu : IClickableMenu
         if (!_showAllNpcs && visibleNpcs.Count == 0)
             visibleNpcs = _npcs.Take(6).ToList();
 
-        // 顶部切换全部/关注条
+        // 顶部切换全部/关注条（精简单行不换行）
         var toggleSpec = new CardSpec
         {
             Title = _showAllNpcs
-                ? $"全部村民 ({_npcs.Count}) · 点此只看已关注"
-                : $"已关注 {trackedCount} 人 · 点此展开全部村民添加关注"
+                ? $"全部村民 ({_npcs.Count}) · 只看关注"
+                : $"已关注 {trackedCount} 人 · 展开全部村民"
         };
         var toggleLayout = CardLayoutEngine.LayoutCard(toggleSpec, x, y, w, m, Measure);
         bool toggleSelected = _cards.Count == _selectedIndex;

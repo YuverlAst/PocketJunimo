@@ -158,4 +158,37 @@ public sealed class LayoutAndConfigTests
         if (guard.TryAcquireNavigation(currentTick: 110, nowMs: 1150)) selected++;
         Assert.Equal(2, selected);
     }
+
+    [Fact]
+    public void WrapText_PreventsWidowsLineStartPunctuationAndSplitProgressTags()
+    {
+        // 1. 绝不让冒号/分号跑到行首
+        var lines1 = CardLayoutEngine.WrapText(
+            "目前在「潘姆与潘妮家」，今日常去：鹈鹕镇广场 / 木匠罗宾家",
+            0.80f,
+            340,
+            SimulateStardewChineseFont);
+        foreach (string l in lines1)
+        {
+            Assert.False(l.StartsWith('：') || l.StartsWith(':') || l.StartsWith('；') || l.StartsWith(';'),
+                $"标点不应出现在行首：{l}");
+        }
+
+        // 2. 绝不把 (1/3) 劈成 "(" 和 "1/3)"
+        var lines2 = CardLayoutEngine.WrapText(
+            "[今日倾向] 大吉日：适合下矿冲层 (1/3)",
+            0.84f,
+            340,
+            SimulateStardewChineseFont);
+        Assert.DoesNotContain(lines2, l => l.EndsWith("(") || l.StartsWith("1/3)"));
+
+        // 3. 绝不留 1~2 个孤字在最后一行
+        var lines3 = CardLayoutEngine.WrapText(
+            "已关注 3 人 · 点此展开全部村民添加关注",
+            0.84f,
+            340,
+            SimulateStardewChineseFont);
+        if (lines3.Count >= 2)
+            Assert.True(lines3[^1].Trim().Length >= 3, $"最后一行不应只剩孤字：{lines3[^1]}");
+    }
 }
