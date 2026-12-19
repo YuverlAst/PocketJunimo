@@ -7,13 +7,14 @@
 **简体中文** | [English](#english-documentation)
 
 [![Release](https://img.shields.io/github/v/release/YuverlAst/PocketJunimo?label=最新版本&color=267A4B)](https://github.com/YuverlAst/PocketJunimo/releases/latest)
+[![Nexus Mods](https://img.shields.io/badge/Nexus%20Mods-57335-DA8E35)](https://www.nexusmods.com/stardewvalley/mods/57335)
 [![Stardew Valley](https://img.shields.io/badge/Stardew%20Valley-1.6+-286A9E)](https://www.stardewvalley.net/)
 [![SMAPI](https://img.shields.io/badge/SMAPI-4.0+-634B9E)](https://smapi.io/)
 [![License](https://img.shields.io/badge/License-MIT-B57214)](LICENSE)
 
 *不用一边搓手柄一边划手机切屏查攻略：起床自动推送今日重点，随时呼出 16-bit 像素小手机，查看天气运势、节日节点、任务库存、NPC 日程与箱子礼物，以及可选的多模型 AI 顺路参谋。*
 
-**[前往 Releases 下载最新版本](https://github.com/YuverlAst/PocketJunimo/releases/latest)** · **[快速安装指南](#安装方法二选一)** · **[按键操作一览](#按键操作一览)** · **[AI 消耗参考](#ai-参谋消耗与省钱参考通用)**
+**[GitHub Releases 下载](https://github.com/YuverlAst/PocketJunimo/releases/latest)** · **[Nexus Mods 下载](https://www.nexusmods.com/stardewvalley/mods/57335)** · **[快速安装指南](#安装方法二选一)** · **[按键操作一览](#按键操作一览)** · **[AI 消耗参考](#ai-参谋消耗与省钱参考通用)**
 
 <br/>
 
@@ -207,7 +208,7 @@ Mod 会自动读取 Windows「系统代理」设置；请确认你的代理工�
 
 **A lightweight, spoiler-controlled, no-Alt-Tab companion mod for *Stardew Valley* 1.6**
 
-[↑ 返回简体中文](#随身祝尼魔--pocketjunimo) · **[Download Latest Release](https://github.com/YuverlAst/PocketJunimo/releases/latest)**
+[↑ 返回简体中文](#随身祝尼魔--pocketjunimo) · **[GitHub Releases](https://github.com/YuverlAst/PocketJunimo/releases/latest)** · **[Nexus Mods (#57335)](https://www.nexusmods.com/stardewvalley/mods/57335)**
 
 > **Language Note**: The current `v1.0.0` release features a Simplified Chinese in-game UI and 1.6 guide database. Full English `i18n` localization is planned for a future update.
 
