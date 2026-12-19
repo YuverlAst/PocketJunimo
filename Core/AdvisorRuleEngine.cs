@@ -275,6 +275,26 @@ public sealed class AdvisorRuleEngine
         return $"{hour:00}:{minute:00}";
     }
 
+    /// <summary>
+    /// 格式化 NPC 日程链路并自动合并连续相同的地点标签（如 10:00 广场 -> 10:40 广场 合并为 10:00 广场；
+    /// 若标签不同，如 09:00 杂货店(卧室) -> 10:30 杂货店，则保留以体现出卧室节点）。
+    /// </summary>
+    public static string FormatCompactSchedule(IEnumerable<(int TimeOfDay, string LocationLabel)> stops, string separator = " -> ")
+    {
+        var result = new List<string>();
+        string? prevLabel = null;
+        foreach (var (time, label) in stops.OrderBy(s => s.TimeOfDay))
+        {
+            if (string.IsNullOrWhiteSpace(label))
+                continue;
+            if (string.Equals(label, prevLabel, StringComparison.Ordinal))
+                continue;
+            prevLabel = label;
+            result.Add($"{FormatTime(time)} {label}");
+        }
+        return string.Join(separator, result);
+    }
+
     /// <summary>星露谷固定历法：每月1日为周一，每逢周日重置每周2次送礼额度。</summary>
     public static string FormatDayOfWeekZh(int dayOfMonth) => (dayOfMonth % 7) switch
     {

@@ -461,12 +461,13 @@ public sealed class GameStateReader
             .ToList();
 
         string areaL1 = $"目前在「{currentLocDisplay}」，今日常去：{string.Join(" / ", distinctAreas)}";
-        string scheduleL2 = string.Join(" -> ", ordered.Select(kv =>
+        var labeledStops = ordered.Select(kv =>
         {
             string locName = LocationNameMapper.GetReadableName(kv.Value.targetLocationName);
             bool inBedroom = mapReachCache is not null && IsScheduleStopInLockedBedroom(kv.Value, mapReachCache);
-            return $"{AdvisorRuleEngine.FormatTime(kv.Key)} {(inBedroom ? $"{locName}(卧室)" : locName)}";
-        }));
+            return (kv.Key, inBedroom ? $"{locName}(卧室)" : locName);
+        });
+        string scheduleL2 = AdvisorRuleEngine.FormatCompactSchedule(labeledStops);
 
         return (areaL1, scheduleL2);
     }
@@ -479,17 +480,20 @@ public sealed class GameStateReader
         if (npc.Schedule is null || npc.Schedule.Count == 0)
             return "";
 
-        var upcoming = npc.Schedule
-            .Where(kv => kv.Key >= currentTimeOfDay)
-            .OrderBy(kv => kv.Key)
-            .Take(2)
-            .Select(kv =>
-            {
-                string locName = LocationNameMapper.GetReadableName(kv.Value.targetLocationName);
-                bool inBedroom = mapReachCache is not null && IsScheduleStopInLockedBedroom(kv.Value, mapReachCache);
-                return $"{AdvisorRuleEngine.FormatTime(kv.Key)}去{(inBedroom ? $"{locName}(卧室)" : locName)}";
-            })
-            .ToList();
+        var upcoming = new List<string>();
+        string? prevLabel = null;
+        foreach (var kv in npc.Schedule.Where(kv => kv.Key >= currentTimeOfDay).OrderBy(kv => kv.Key))
+        {
+            string locName = LocationNameMapper.GetReadableName(kv.Value.targetLocationName);
+            bool inBedroom = mapReachCache is not null && IsScheduleStopInLockedBedroom(kv.Value, mapReachCache);
+            string label = inBedroom ? $"{locName}(卧室)" : locName;
+            if (string.Equals(label, prevLabel, StringComparison.Ordinal))
+                continue;
+            prevLabel = label;
+            upcoming.Add($"{AdvisorRuleEngine.FormatTime(kv.Key)}去{label}");
+            if (upcoming.Count >= 2)
+                break;
+        }
 
         return upcoming.Count > 0 ? string.Join(" -> ", upcoming) : "今日后续无移动";
     }

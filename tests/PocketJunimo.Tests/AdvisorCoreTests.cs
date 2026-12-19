@@ -680,6 +680,30 @@ public sealed class AdvisorCoreTests
     }
 
     [Fact]
+    public void FormatCompactSchedule_DeduplicatesConsecutiveSameLocationsButKeepsBedroomTransitions()
+    {
+        // 连续同地点（如广场->广场、镇长庄园->镇长庄园）自动合并
+        string lewis = AdvisorRuleEngine.FormatCompactSchedule(new[]
+        {
+            (800, "镇长庄园"),
+            (1000, "鹈鹕镇广场"),
+            (1040, "鹈鹕镇广场"),
+            (1600, "镇长庄园"),
+            (2000, "镇长庄园")
+        });
+        Assert.Equal("08:00 镇长庄园 -> 10:00 鹈鹕镇广场 -> 16:00 镇长庄园", lewis);
+
+        // 卧室 -> 大厅 标签不同，完整保留以体现出卧室节点
+        string abigail = AdvisorRuleEngine.FormatCompactSchedule(new[]
+        {
+            (900, "皮埃尔杂货店(卧室)"),
+            (1030, "皮埃尔杂货店"),
+            (1300, "煤矿森林")
+        });
+        Assert.Equal("09:00 皮埃尔杂货店(卧室) -> 10:30 皮埃尔杂货店 -> 13:00 煤矿森林", abigail);
+    }
+
+    [Fact]
     public void AdvisorSessionCache_PersistsWithinSameDayAndClearsOnNextDay()
     {
         var cache = new AdvisorSessionCache();
