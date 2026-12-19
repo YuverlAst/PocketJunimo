@@ -4,7 +4,7 @@
 
 **《星露谷物语》1.6 轻量化、防剧透、不切屏的随身游戏助手**
 
-**简体中文** | [English](README.en.md)
+**简体中文** | [English](#english-documentation)
 
 [![Release](https://img.shields.io/github/v/release/YuverlAst/PocketJunimo?label=最新版本&color=267A4B)](https://github.com/YuverlAst/PocketJunimo/releases/latest)
 [![Stardew Valley](https://img.shields.io/badge/Stardew%20Valley-1.6+-286A9E)](https://www.stardewvalley.net/)
@@ -196,3 +196,95 @@ Mod 会自动读取 Windows「系统代理」设置；请确认你的代理工�
 ## 许可协议
 
 本项目由 **Everyu** 制作，基于 [MIT License](LICENSE) 开源。欢迎提 Issue 或 PR 一起完善 1.6 攻略库！
+
+---
+
+<a id="english-documentation"></a>
+
+<div align="center">
+
+## PocketJunimo (English Documentation)
+
+**A lightweight, spoiler-controlled, no-Alt-Tab companion mod for *Stardew Valley* 1.6**
+
+[↑ 返回简体中文](#随身祝尼魔--pocketjunimo) · **[Download Latest Release](https://github.com/YuverlAst/PocketJunimo/releases/latest)**
+
+> **Language Note**: The current `v1.0.0` release features a Simplified Chinese in-game UI and 1.6 guide database. Full English `i18n` localization is planned for a future update.
+
+</div>
+
+### Overview & Key Features
+
+*Stop juggling your controller, phone, and browser wiki tabs.* **PocketJunimo** sits cleanly on the left side of your screen as a 16-bit pixel handheld without blocking the clock or energy bar:
+
+- **100% Free & Offline Core**: Morning briefings, world-wide backpack/chest/fridge inventory scanning, progressive quest hints, and NPC schedule & owned gift matching all run locally with **zero API key required**.
+- **Progressive Spoiler Control (`1/3` → `2/3` → `3/3`)**: Starts with a gentle direction hint; click/press once for how & where to obtain, and once more for strategic advice.
+- **Native Gamepad + Keyboard/Mouse**: Full controller support (`R3` / `LB+Y` / D-pad / `LB/RB` / `A` / `X` / `B` / Right Stick smooth scroll) alongside mouse & keyboard.
+- **Optional Multi-Model AI Advisor**: Zero background requests — only runs when you explicitly trigger one of 3 focused prompts (*Today's Route*, *Upcoming Milestones*, *Resource & Quest Tradeoffs*), factoring in current time, stamina, walking/horse travel times, shop hours, and NPC schedules.
+- **4 Built-In Color Themes + Out-of-the-Box Installer**: Switch between *Steel Blue*, *Silver Light*, *Retro Charcoal*, *Stardew Warm Wood*, or custom `theme.json` in GMCM; includes a guided Windows installer/configurator (`一键安装与配置.bat`). *(See screenshots gallery above.)*
+
+### Requirements
+
+1. ***Stardew Valley* 1.6+** (optimized for vanilla 1.6; no separate .NET install needed)
+2. **[SMAPI 4.0+](https://smapi.io/)** (required)
+3. **[Generic Mod Config Menu (GMCM)](https://www.nexusmods.com/stardewvalley/mods/5098)** (optional, strongly recommended for in-game theme, font size, keybind, and AI settings)
+
+### Installation
+
+- **Option A — One-Click Windows Installer (Recommended)**: Download `PocketJunimo-v1.0.0-Win.zip` from [Releases](https://github.com/YuverlAst/PocketJunimo/releases/latest), extract all files, double-click **`一键安装与配置.bat`**, and enter **`1`** (auto-detects Steam path, checks SMAPI/GMCM, preserves existing `config.json` on upgrades). Use **`2`** for GOG / Xbox / custom folders.
+- **Option B — Manual Install**: Extract the zip and copy the **`PocketJunimo`** folder into `<Stardew Valley>\Mods\` so `Mods\PocketJunimo\manifest.json` exists.
+
+### Uninstallation
+
+> PocketJunimo never modifies save files and can be removed cleanly at any time without affecting your saves, SMAPI, or other mods.
+
+- **Option A — One-Click Script Uninstall**: Close the game, double-click **`一键安装与配置.bat`**, enter **`6`**, and confirm with **`Y`** (optionally backs up `config.json` to your Desktop).
+- **Option B — Manual Uninstall**: Close the game and delete `<Stardew Valley>\Mods\PocketJunimo`.
+
+### Controls
+
+| Action | Keyboard / Mouse | Gamepad |
+| :--- | :--- | :--- |
+| Toggle PocketJunimo | `F2` or click bottom-left phone badge | Press Right Stick (`R3`) or `LB + Y` |
+| Switch Tabs (Today / Quests / NPCs / Advisor) | Click tab bar, or `Q` / `E` / `←` / `→` | `LB` / `RB` |
+| Navigate Cards | Hover / Scroll wheel, or `↑` / `↓` / `W` / `S` | D-Pad / Left Stick Up & Down |
+| Expand Details / Trigger Action | Left-click card, or `Enter` / `Space` | `A` |
+| Pin Quest / Follow NPC | Click top-right card button | `X` |
+| Scroll Long Expanded Cards | Mouse wheel | Right Stick Up & Down |
+| Cycle Tracked NPC (Morning Briefing) | Click NPC line, or `Q` / `E` | `LB` / `RB` or `X` |
+| Close Menu | `ESC` / Right-click / Click chin Home button | `B` / `Start` / `Back` |
+| Hot-Reload Custom Theme | `F5` (after editing `assets/theme.json`) | — |
+
+### Optional AI Advisor & Token Usage
+
+- **Supported Providers**: OpenAI-compatible APIs (DeepSeek, OpenAI, Qwen, Kimi, Zhipu, OpenRouter, **local Ollama**, custom relays), **Google Gemini**, and **Anthropic Claude**. Automatically reads Windows System Proxy settings for overseas APIs.
+- **Universal Token Footprint**:
+  - **Idle / Local Features**: **0 tokens** (100% free and offline).
+  - **Per Request**: **~400–600 input tokens** + **~150–250 output tokens** (<1,000 tokens total).
+  - **100 Requests** (~1 full in-game year): **~0.05M input + ~0.02M output tokens**.
+  - **Tips**: Use a provider's free tier or **Ollama** for zero cost; on pay-as-you-go plans, prefer fast non-thinking models (*Flash / Mini / Haiku / Chat* tiers) and tune `AiMaxTokens` as needed.
+- **Privacy**: Your API key is stored strictly locally in `Mods\PocketJunimo\config.json` and only sent directly to your chosen provider when you click an Advisor button.
+
+### FAQ (English)
+
+<details>
+<summary><b>1. Can I customize themes & font size without GMCM?</b></summary>
+<br/>
+Yes — run <code>一键安装与配置.bat</code> and select <code>4</code>, or edit <code>Mods\PocketJunimo\assets\theme.json</code> directly and press <code>F5</code> in-game to hot-reload.
+</details>
+
+<details>
+<summary><b>2. Is it compatible with SVE / RSV?</b></summary>
+<br/>
+Live weather/luck, quest inventory scanning, NPC schedules, and owned gift matching read directly from game memory and work generally. The built-in spoiler-controlled guide database currently focuses on <b>vanilla 1.6 Year 1 milestones, 22 story/mail/lost-item quests, and 13 key fish</b>.
+</details>
+
+<details>
+<summary><b>3. What if overseas AI providers time out?</b></summary>
+<br/>
+PocketJunimo automatically reads your Windows System Proxy. Ensure System Proxy is enabled in your proxy client, or set the proxy URL manually (e.g. <code>http://127.0.0.1:10808</code>) in GMCM or the setup wizard.
+</details>
+
+### License
+
+Created by **Everyu**. Released under the [MIT License](LICENSE). Issues and PRs are welcome!
