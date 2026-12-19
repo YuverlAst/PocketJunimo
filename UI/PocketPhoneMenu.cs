@@ -91,6 +91,16 @@ public sealed class PocketPhoneMenu : IClickableMenu
         _refreshProvider = refreshProvider;
         _aiClient = aiClient;
 
+        if (!_config.AiEnabled)
+        {
+            _aiResponseText = "深度参谋已在设置中关闭；今日、任务与人物三页的全部本地功能仍可照常使用。";
+        }
+        else if (string.IsNullOrWhiteSpace(_config.AiApiKey) &&
+                 !string.Equals(_config.AiProvider, "Ollama", StringComparison.OrdinalIgnoreCase))
+        {
+            _aiResponseText = "尚未填写参谋密钥：可在主菜单 Mod 设置中填入，或运行 Mod 目录下的「一键安装与配置」向导；前三个页签全部功能均免费离线可用。";
+        }
+
         var snap = _refreshProvider();
         _dayCtx = snap.ctx;
         _tips = snap.tips;

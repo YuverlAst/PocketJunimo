@@ -191,4 +191,31 @@ public sealed class LayoutAndConfigTests
         if (lines3.Count >= 2)
             Assert.True(lines3[^1].Trim().Length >= 3, $"最后一行不应只剩孤字：{lines3[^1]}");
     }
+
+    [Theory]
+    [InlineData("SteelBlue")]
+    [InlineData("Charcoal")]
+    [InlineData("SilverLight")]
+    [InlineData("WarmWood")]
+    public void ThemePresets_ContainCompleteValidHexPalettes(string presetName)
+    {
+        var palette = PhoneTheme.GetPresetPalette(presetName);
+        Assert.NotNull(palette);
+        Assert.True(palette!.ContainsKey("shellBody"));
+        Assert.True(palette.ContainsKey("textTitle"));
+        Assert.True(palette.ContainsKey("textPrimary"));
+        Assert.True(palette.ContainsKey("accentPurple"));
+
+        foreach (var kv in palette)
+        {
+            Assert.StartsWith("#", kv.Value);
+            Assert.Equal(7, kv.Value.Length);
+        }
+    }
+
+    [Fact]
+    public void ThemePresets_CustomReturnsNullToPreserveThemeJson()
+    {
+        Assert.Null(PhoneTheme.GetPresetPalette("Custom"));
+    }
 }

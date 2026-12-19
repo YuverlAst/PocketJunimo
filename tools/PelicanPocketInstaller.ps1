@@ -1,0 +1,640 @@
+﻿<#
+.SYNOPSIS
+    鹈鹕镇掌中宝 (PelicanPocket) 一键安装、升级与小白配置向导
+.DESCRIPTION
+    支持自动定位 Steam/GOG/Xbox 星露谷目录、SMAPI/GMCM 环境检测、升级保留 config.json、
+    AI 参谋向导式配置 + 一键测试连通性，以及免 GMCM 的外观预设快速切换。
+#>
+param(
+    [switch]$SelfCheck,
+    [string]$GameDirOverride = ""
+)
+
+$ErrorActionPreference = "Stop"
+try {
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
+} catch {}
+
+# -----------------------------------------------------------------------------
+# 路径定位与常量
+# -----------------------------------------------------------------------------
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$CandidateSources = @(
+    (Join-Path $ScriptDir "PelicanPocket"),
+    (Join-Path (Split-Path -Parent $ScriptDir) "PelicanPocket"),
+    (Join-Path (Split-Path -Parent $ScriptDir) "bin\Release\net6.0"),
+    (Join-Path (Split-Path -Parent $ScriptDir) "bin\Debug\net6.0")
+)
+
+$ProviderCatalog = @(
+    @{ Key = "DeepSeek";     Label = "DeepSeek（推荐 · 国内直连，性价比极高）"; DefaultModel = "deepseek-flash";          BaseUrl = "https://api.deepseek.com/v1";                              Protocol = "OpenAI"; NeedsKey = $true;  NeedsProxyHint = $false }
+    @{ Key = "Qwen";         Label = "通义千问 Qwen（国内直连）";               DefaultModel = "qwen-flash";              BaseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1";        Protocol = "OpenAI"; NeedsKey = $true;  NeedsProxyHint = $false }
+    @{ Key = "Kimi";         Label = "Kimi 月之暗面（国内直连）";               DefaultModel = "kimi-k3.1-pro-highspeed"; BaseUrl = "https://api.moonshot.cn/v1";                               Protocol = "OpenAI"; NeedsKey = $true;  NeedsProxyHint = $false }
+    @{ Key = "Zhipu";        Label = "智谱清言 GLM（国内直连）";                DefaultModel = "glm-5.3-flash";           BaseUrl = "https://open.bigmodel.cn/api/paas/v4";                     Protocol = "OpenAI"; NeedsKey = $true;  NeedsProxyHint = $false }
+    @{ Key = "Gemini";       Label = "Google Gemini（海外 · 需系统代理）";      DefaultModel = "gemini-3.5-flash-lite";   BaseUrl = "https://generativelanguage.googleapis.com/v1beta";         Protocol = "Gemini"; NeedsKey = $true;  NeedsProxyHint = $true  }
+    @{ Key = "OpenAI";       Label = "OpenAI GPT（海外 · 需系统代理）";         DefaultModel = "gpt-6-luna";              BaseUrl = "https://api.openai.com/v1";                                Protocol = "OpenAI"; NeedsKey = $true;  NeedsProxyHint = $true  }
+    @{ Key = "Claude";       Label = "Anthropic Claude（海外 · 需系统代理）";   DefaultModel = "claude-haiku-5-5";        BaseUrl = "https://api.anthropic.com/v1";                             Protocol = "Claude"; NeedsKey = $true;  NeedsProxyHint = $true  }
+    @{ Key = "Ollama";       Label = "Ollama（本机免费离线模型）";              DefaultModel = "qwen2.5:7b";              BaseUrl = "http://localhost:11434/v1";                                Protocol = "OpenAI"; NeedsKey = $false; NeedsProxyHint = $false }
+    @{ Key = "CustomOpenAI"; Label = "自定义兼容接口 / 中转站";                 DefaultModel = "deepseek-flash";          BaseUrl = "";                                                         Protocol = "OpenAI"; NeedsKey = $true;  NeedsProxyHint = $false }
+)
+
+function Write-Banner {
+    Write-Host ""
+    Write-Host "============================================================" -ForegroundColor Cyan
+    Write-Host "       鹈鹕镇掌中宝 (PelicanPocket) 安装与配置向导" -ForegroundColor White
+    Write-Host "   《星露谷物语》1.6 轻量化防剧透随身助手 · 开箱即用版" -ForegroundColor DarkGray
+    Write-Host "============================================================" -ForegroundColor Cyan
+}
+
+function Write-Ok([string]$msg)   { Write-Host "  [OK] $msg" -ForegroundColor Green }
+function Write-Warn([string]$msg) { Write-Host "  [提示] $msg" -ForegroundColor Yellow }
+function Write-Err([string]$msg)  { Write-Host "  [错误] $msg" -ForegroundColor Red }
+function Write-Info([string]$msg) { Write-Host "  [信息] $msg" -ForegroundColor Gray }
+
+function Find-ModSourceDir {
+    foreach ($dir in $CandidateSources) {
+        if ((Test-Path (Join-Path $dir "PelicanPocket.dll")) -and (Test-Path (Join-Path $dir "manifest.json"))) {
+            return $dir
+        }
+    }
+    return $null
+}
+
+function Get-WindowsSystemProxy {
+    try {
+        $reg = Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings" -ErrorAction SilentlyContinue
+        if ($null -ne $reg -and $reg.ProxyEnable -eq 1 -and -not [string]::IsNullOrWhiteSpace($reg.ProxyServer)) {
+            $raw = [string]$reg.ProxyServer
+            if ($raw -match "https=([^;]+)") { $raw = $Matches[1] }
+            elseif ($raw -match "http=([^;]+)") { $raw = $Matches[1] }
+            elseif ($raw.Contains(";")) { $raw = $raw.Split(";")[0] }
+            $raw = $raw.Trim()
+            if ($raw -and $raw -notmatch "://") { $raw = "http://$raw" }
+            return $raw
+        }
+    } catch {}
+    return ""
+}
+
+function Find-StardewGameDir {
+    if (-not [string]::IsNullOrWhiteSpace($GameDirOverride) -and (Test-Path $GameDirOverride)) {
+        return $GameDirOverride
+    }
+
+    $candidates = New-Object System.Collections.Generic.List[string]
+
+    # 1. 从 Steam 注册表 + libraryfolders.vdf 自动发现所有盘符 Steam 库
+    $steamPaths = @()
+    foreach ($regPath in @("HKCU:\Software\Valve\Steam", "HKLM:\SOFTWARE\WOW6432Node\Valve\Steam", "HKLM:\SOFTWARE\Valve\Steam")) {
+        try {
+            $p = Get-ItemProperty -Path $regPath -ErrorAction SilentlyContinue
+            if ($p.SteamPath)   { $steamPaths += ($p.SteamPath -replace "/", "\") }
+            if ($p.InstallPath) { $steamPaths += ($p.InstallPath -replace "/", "\") }
+        } catch {}
+    }
+
+    foreach ($sp in ($steamPaths | Select-Object -Unique)) {
+        if (-not (Test-Path $sp)) { continue }
+        $candidates.Add((Join-Path $sp "steamapps\common\Stardew Valley"))
+        $vdf = Join-Path $sp "steamapps\libraryfolders.vdf"
+        if (Test-Path $vdf) {
+            $content = Get-Content -Path $vdf -Raw -ErrorAction SilentlyContinue
+            $matches = [regex]::Matches($content, '"path"\s+"([^"]+)"')
+            foreach ($m in $matches) {
+                $libPath = $m.Groups[1].Value -replace "\\\\", "\"
+                $candidates.Add((Join-Path $libPath "steamapps\common\Stardew Valley"))
+            }
+        }
+    }
+
+    # 2. 常见默认路径兜底（Steam / GOG / Xbox）
+    foreach ($drive in @("C", "D", "E", "F", "G")) {
+        $candidates.Add("${drive}:\Steam\steamapps\common\Stardew Valley")
+        $candidates.Add("${drive}:\SteamLibrary\steamapps\common\Stardew Valley")
+        $candidates.Add("${drive}:\Program Files (x86)\Steam\steamapps\common\Stardew Valley")
+        $candidates.Add("${drive}:\GOG Games\Stardew Valley")
+        $candidates.Add("${drive}:\XboxGames\Stardew Valley\Content")
+    }
+
+    foreach ($c in ($candidates | Select-Object -Unique)) {
+        if ((Test-Path (Join-Path $c "Stardew Valley.exe")) -or (Test-Path (Join-Path $c "StardewModdingAPI.exe"))) {
+            return $c
+        }
+    }
+    return ""
+}
+
+function Select-CustomGameDir {
+    Write-Host ""
+    Write-Info "你可以直接粘贴《星露谷物语》安装目录，或直接回车弹出文件夹选择窗口。"
+    $typed = Read-Host "  请输入目录路径（直接回车打开浏览窗口）"
+    if (-not [string]::IsNullOrWhiteSpace($typed)) {
+        $clean = $typed.Trim().Trim('"')
+        if ((Split-Path -Leaf $clean) -ieq "Mods") {
+            $clean = Split-Path -Parent $clean
+        }
+        return $clean
+    }
+
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+        $dlg.Description = "请选择《星露谷物语》游戏根目录（包含 StardewModdingAPI.exe 的文件夹）"
+        $dlg.ShowNewFolderButton = $false
+        if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+            $selected = $dlg.SelectedPath
+            if ((Split-Path -Leaf $selected) -ieq "Mods") {
+                $selected = Split-Path -Parent $selected
+            }
+            return $selected
+        }
+    } catch {
+        Write-Warn "无法打开图形目录选择框，请直接输入路径。"
+    }
+    return ""
+}
+
+function Mask-Secret([string]$secret) {
+    if ([string]::IsNullOrWhiteSpace($secret)) { return "（未填写）" }
+    if ($secret.Length -le 8) { return "****" }
+    return $secret.Substring(0, 4) + "****" + $secret.Substring($secret.Length - 4)
+}
+
+function Get-OrCreateConfig([string]$configPath) {
+    $defaults = [ordered]@{
+        TogglePhoneKeys   = "F2, RightStick, LeftShoulder + ControllerY"
+        ShowCornerBadge   = $true
+        MorningPopupMode  = "Always"
+        TrackedNpcs       = @()
+        PinnedQuestKey    = ""
+        UiThemePreset     = "SteelBlue"
+        UiPanelDock       = "left"
+        UiFontSizePreset  = "Standard"
+        UiPanelWidth      = 400
+        AiEnabled         = $true
+        AiProvider        = "DeepSeek"
+        AiApiKey          = ""
+        AiBaseUrl         = ""
+        AiProxyUrl        = ""
+        AiModel           = ""
+        AiMaxTokens       = 450
+        AiTimeoutSeconds  = 25
+    }
+
+    if (Test-Path $configPath) {
+        try {
+            $existing = Get-Content -Path $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($prop in $existing.PSObject.Properties) {
+                $defaults[$prop.Name] = $prop.Value
+            }
+        } catch {
+            Write-Warn "读取旧 config.json 失败，将使用默认配置重建：$($_.Exception.Message)"
+        }
+    }
+    return $defaults
+}
+
+function Save-ConfigJson([string]$configPath, $configObj) {
+    $dir = Split-Path -Parent $configPath
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $json = $configObj | ConvertTo-Json -Depth 6
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($configPath, $json, $utf8NoBom)
+}
+
+function Test-GameRunning {
+    $procs = Get-Process -Name "Stardew Valley", "StardewModdingAPI" -ErrorAction SilentlyContinue
+    return ($null -ne $procs -and $procs.Count -gt 0)
+}
+
+function Invoke-InstallMod([string]$gameDir, [bool]$keepExistingConfig = $true) {
+    $srcDir = Find-ModSourceDir
+    if (-not $srcDir) {
+        Write-Err "未找到 Mod 编译文件（PelicanPocket.dll / manifest.json），请确认压缩包已完整解压。"
+        return $false
+    }
+
+    if ([string]::IsNullOrWhiteSpace($gameDir) -or -not (Test-Path $gameDir)) {
+        Write-Err "游戏目录不存在：$gameDir"
+        return $false
+    }
+
+    $hasSmapi = Test-Path (Join-Path $gameDir "StardewModdingAPI.exe")
+    if (-not $hasSmapi) {
+        Write-Warn "在该目录下未检测到 SMAPI（StardewModdingAPI.exe）！"
+        Write-Info "《星露谷物语》所有 C# Mod 都需要先安装 SMAPI：https://smapi.io"
+        $cont = Read-Host "  仍要先把文件复制到 Mods 目录吗？(Y/N，默认 Y)"
+        if ($cont -match "^[nN]") { return $false }
+    } else {
+        Write-Ok "已检测到 SMAPI 运行环境。"
+    }
+
+    $modsDir = Join-Path $gameDir "Mods"
+    $hasGmcm = (Test-Path (Join-Path $modsDir "GenericModConfigMenu"))
+    if ($hasGmcm) {
+        Write-Ok "已检测到 Generic Mod Config Menu (GMCM)，可在游戏内可视化调设置。"
+    } else {
+        Write-Warn "未检测到 Generic Mod Config Menu (GMCM)。"
+        Write-Info "不装 GMCM 也能正常使用本 Mod，但强烈建议安装以便在游戏里一键换主题/改按键："
+        Write-Info "https://www.nexusmods.com/stardewvalley/mods/5098"
+    }
+
+    if (Test-GameRunning) {
+        Write-Warn "检测到《星露谷物语》正在运行，直接覆盖 DLL 会失败。"
+        Write-Info "请先退出游戏，再按回车继续安装（或输入 Q 返回主菜单）。"
+        $ans = Read-Host "  确认已退出游戏后按回车继续"
+        if ($ans -match "^[qQ]") { return $false }
+        if (Test-GameRunning) {
+            Write-Err "游戏仍在运行，已取消覆盖以免损坏文件。"
+            return $false
+        }
+    }
+
+    $targetDir = Join-Path $modsDir "PelicanPocket"
+    $backupConfig = $null
+    $existingConfigPath = Join-Path $targetDir "config.json"
+    if ($keepExistingConfig -and (Test-Path $existingConfigPath)) {
+        $backupConfig = [System.IO.File]::ReadAllText($existingConfigPath, [System.Text.Encoding]::UTF8)
+        Write-Ok "已备份原有 config.json，升级安装不会丢失你的 API Key 和关注人物。"
+    }
+
+    if (-not (Test-Path $targetDir)) {
+        New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+    }
+
+    # 复制核心文件与 assets 目录（绝不携带源目录可能存在的 config.json）
+    Copy-Item -Path (Join-Path $srcDir "PelicanPocket.dll") -Destination $targetDir -Force
+    Copy-Item -Path (Join-Path $srcDir "manifest.json") -Destination $targetDir -Force
+    if (Test-Path (Join-Path $srcDir "PelicanPocket.pdb")) {
+        Copy-Item -Path (Join-Path $srcDir "PelicanPocket.pdb") -Destination $targetDir -Force
+    }
+
+    $srcAssets = Join-Path $srcDir "assets"
+    $dstAssets = Join-Path $targetDir "assets"
+    if (Test-Path $srcAssets) {
+        if (-not (Test-Path $dstAssets)) { New-Item -ItemType Directory -Path $dstAssets -Force | Out-Null }
+        Copy-Item -Path (Join-Path $srcAssets "*") -Destination $dstAssets -Recurse -Force
+    }
+
+    if ($null -ne $backupConfig) {
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($existingConfigPath, $backupConfig, $utf8NoBom)
+    } elseif (-not $keepExistingConfig -and (Test-Path $existingConfigPath)) {
+        Remove-Item -Path $existingConfigPath -Force
+    }
+
+    Write-Ok "安装完成！目标路径：$targetDir"
+    return $true
+}
+
+function Test-AiConnection($configObj) {
+    $providerKey = [string]$configObj["AiProvider"]
+    $apiKey      = ([string]$configObj["AiApiKey"]).Trim()
+    $model       = ([string]$configObj["AiModel"]).Trim()
+    $baseUrl     = ([string]$configObj["AiBaseUrl"]).Trim()
+    $proxyUrl    = ([string]$configObj["AiProxyUrl"]).Trim()
+
+    $preset = $ProviderCatalog | Where-Object { $_.Key -ieq $providerKey } | Select-Object -First 1
+    if ($null -eq $preset) {
+        Write-Err "未知的服务商：$providerKey"
+        return
+    }
+
+    if ($preset.NeedsKey -and [string]::IsNullOrWhiteSpace($apiKey)) {
+        Write-Err "尚未填写 API Key，无法测试连接。"
+        return
+    }
+
+    if ([string]::IsNullOrWhiteSpace($model))   { $model = $preset.DefaultModel }
+    if ([string]::IsNullOrWhiteSpace($baseUrl)) { $baseUrl = $preset.BaseUrl }
+    $baseUrl = $baseUrl.TrimEnd("/")
+
+    if ([string]::IsNullOrWhiteSpace($proxyUrl)) {
+        $proxyUrl = Get-WindowsSystemProxy
+    }
+
+    Write-Host ""
+    Write-Info "正在测试连接：服务商=$providerKey | 模型=$model"
+    if (-not [string]::IsNullOrWhiteSpace($proxyUrl)) {
+        Write-Info "使用代理：$proxyUrl"
+    }
+
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+        $headers = @{ "Content-Type" = "application/json" }
+        $url = ""
+        $bodyObj = $null
+
+        if ($preset.Protocol -eq "Gemini") {
+            $url = "$baseUrl/models/${model}:generateContent?key=$([uri]::EscapeDataString($apiKey))"
+            $bodyObj = @{
+                contents = @(@{ parts = @(@{ text = "请只回复四个字：连接成功" }) })
+                generationConfig = @{ maxOutputTokens = 32; temperature = 0.1 }
+            }
+        } elseif ($preset.Protocol -eq "Claude") {
+            $url = "$baseUrl/messages"
+            $headers["x-api-key"] = $apiKey
+            $headers["anthropic-version"] = "2023-06-01"
+            $bodyObj = @{
+                model = $model
+                max_tokens = 32
+                messages = @(@{ role = "user"; content = "请只回复四个字：连接成功" })
+            }
+        } else {
+            $url = "$baseUrl/chat/completions"
+            if (-not [string]::IsNullOrWhiteSpace($apiKey)) {
+                $headers["Authorization"] = "Bearer $apiKey"
+            }
+            $bodyObj = @{
+                model = $model
+                max_tokens = 32
+                temperature = 0.1
+                messages = @(@{ role = "user"; content = "请只回复四个字：连接成功" })
+            }
+        }
+
+        $jsonBody = $bodyObj | ConvertTo-Json -Depth 8 -Compress
+        $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($jsonBody)
+
+        $params = @{
+            Uri         = $url
+            Method      = "Post"
+            Headers     = $headers
+            Body        = $bodyBytes
+            TimeoutSec  = 20
+            ErrorAction = "Stop"
+        }
+        if (-not [string]::IsNullOrWhiteSpace($proxyUrl) -and $providerKey -ine "Ollama") {
+            $params["Proxy"] = $proxyUrl
+        }
+
+        $resp = Invoke-RestMethod @params
+        $sw.Stop()
+
+        $replyText = ""
+        if ($preset.Protocol -eq "Gemini") {
+            $replyText = $resp.candidates[0].content.parts[0].text
+        } elseif ($preset.Protocol -eq "Claude") {
+            $replyText = $resp.content[0].text
+        } else {
+            $replyText = $resp.choices[0].message.content
+        }
+        if ($replyText) { $replyText = $replyText.Trim() }
+
+        Write-Ok ("连接成功！耗时 {0:F1} 秒，模型回复：{1}" -f $sw.Elapsed.TotalSeconds, $replyText)
+    } catch {
+        $sw.Stop()
+        $msg = $_.Exception.Message
+        Write-Err ("连接失败（耗时 {0:F1} 秒）：{1}" -f $sw.Elapsed.TotalSeconds, $msg)
+        if ($msg -match "401|403") {
+            Write-Warn "排查建议：API Key 填写错误、已过期，或账户余额不足。"
+        } elseif ($msg -match "404") {
+            Write-Warn "排查建议：模型名称（$model）或自定义地址不正确，建议留空使用推荐默认模型。"
+        } elseif ($msg -match "超时|timed out|无法连接|Unable to connect") {
+            if ($preset.NeedsProxyHint) {
+                Write-Warn "排查建议：该海外服务需要代理。请确认代理软件已开启「系统代理」，或手动填写代理地址（如 http://127.0.0.1:10808）。"
+            } else {
+                Write-Warn "排查建议：请检查网络连接，或稍后重试。"
+            }
+        }
+    }
+}
+
+function Invoke-AiWizard([string]$gameDir) {
+    $configPath = Join-Path $gameDir "Mods\PelicanPocket\config.json"
+    $cfg = Get-OrCreateConfig $configPath
+
+    Write-Host ""
+    Write-Host "---------------- AI 深度参谋配置向导 ----------------" -ForegroundColor Cyan
+    Write-Info "说明：不配置 AI 也能 100% 免费使用晨间简报、任务库存与 NPC 礼物匹配。"
+    Write-Info "当前服务商：$($cfg['AiProvider']) | 当前密钥：$(Mask-Secret $cfg['AiApiKey'])"
+    Write-Host ""
+    for ($i = 0; $i -lt $ProviderCatalog.Count; $i++) {
+        Write-Host ("  [{0}] {1}" -f ($i + 1), $ProviderCatalog[$i].Label)
+    }
+    Write-Host "  [0] 关闭 AI 参谋（纯免费离线模式）"
+    Write-Host ""
+
+    $choice = Read-Host "  请选择服务商编号（1-9 / 0，直接回车保持当前）"
+    if ($choice -eq "0") {
+        $cfg["AiEnabled"] = $false
+        Save-ConfigJson $configPath $cfg
+        Write-Ok "已切换为纯离线免费模式（禁止任何对外联网）。"
+        return
+    }
+
+    if ($choice -match "^[1-9]$") {
+        $idx = [int]$choice - 1
+        if ($idx -ge 0 -and $idx -lt $ProviderCatalog.Count) {
+            $chosen = $ProviderCatalog[$idx]
+            $cfg["AiEnabled"]  = $true
+            $cfg["AiProvider"] = $chosen.Key
+            $cfg["AiModel"]    = ""
+            $cfg["AiBaseUrl"]  = ""
+        }
+    }
+
+    $activePreset = $ProviderCatalog | Where-Object { $_.Key -ieq $cfg["AiProvider"] } | Select-Object -First 1
+    if ($activePreset.NeedsKey) {
+        $keyInput = Read-Host "  请粘贴 API Key（直接回车保留当前密钥）"
+        if (-not [string]::IsNullOrWhiteSpace($keyInput)) {
+            $cfg["AiApiKey"] = $keyInput.Trim()
+        }
+    }
+
+    if ($cfg["AiProvider"] -eq "CustomOpenAI") {
+        $urlInput = Read-Host "  请输入兼容接口 Base URL（例如 https://your-relay.com/v1）"
+        if (-not [string]::IsNullOrWhiteSpace($urlInput)) {
+            $cfg["AiBaseUrl"] = $urlInput.Trim()
+        }
+    }
+
+    $modelHint = if ($activePreset) { $activePreset.DefaultModel } else { "" }
+    $modelInput = Read-Host "  自定义模型名（直接回车使用推荐默认：$modelHint）"
+    if (-not [string]::IsNullOrWhiteSpace($modelInput)) {
+        $cfg["AiModel"] = $modelInput.Trim()
+    }
+
+    $sysProxy = Get-WindowsSystemProxy
+    if ($activePreset -and $activePreset.NeedsProxyHint) {
+        $proxyHint = if ($sysProxy) { "已自动检测到系统代理：$sysProxy" } else { "未检测到系统代理" }
+        Write-Info $proxyHint
+        $proxyInput = Read-Host "  代理地址（直接回车自动读取系统代理，或手动填 http://127.0.0.1:端口）"
+        if (-not [string]::IsNullOrWhiteSpace($proxyInput)) {
+            $cfg["AiProxyUrl"] = $proxyInput.Trim()
+        }
+    }
+
+    Save-ConfigJson $configPath $cfg
+    Write-Ok "AI 配置已保存到：$configPath"
+
+    $doTest = Read-Host "  是否立刻「一键测试连接」？(Y/N，默认 Y)"
+    if ($doTest -notmatch "^[nN]") {
+        Test-AiConnection $cfg
+    }
+}
+
+function Invoke-UiQuickConfig([string]$gameDir) {
+    $configPath = Join-Path $gameDir "Mods\PelicanPocket\config.json"
+    $cfg = Get-OrCreateConfig $configPath
+
+    Write-Host ""
+    Write-Host "---------------- 外观与交互快速自定义 ----------------" -ForegroundColor Cyan
+    Write-Info "当前设置：主题=$($cfg['UiThemePreset']) | 停靠=$($cfg['UiPanelDock']) | 字号=$($cfg['UiFontSizePreset']) | 晨间推送=$($cfg['MorningPopupMode'])"
+    Write-Host ""
+    Write-Host "  配色主题："
+    Write-Host "    [1] 钢蓝金属（默认推荐，清爽提亮）"
+    Write-Host "    [2] 复古炭灰（经典深灰机身）"
+    Write-Host "    [3] 浅银护眼（明亮浅银白机身）"
+    Write-Host "    [4] 星露暖木（呼应原版暖木色调）"
+    Write-Host "    [5] 自定义（读取 assets/theme.json）"
+    $t = Read-Host "  请选择主题编号（直接回车保持不变）"
+    switch ($t) {
+        "1" { $cfg["UiThemePreset"] = "SteelBlue" }
+        "2" { $cfg["UiThemePreset"] = "Charcoal" }
+        "3" { $cfg["UiThemePreset"] = "SilverLight" }
+        "4" { $cfg["UiThemePreset"] = "WarmWood" }
+        "5" { $cfg["UiThemePreset"] = "Custom" }
+    }
+
+    Write-Host ""
+    Write-Host "  停靠位置：[1] 屏幕左侧（推荐，避开时钟）  [2] 屏幕右侧"
+    $d = Read-Host "  请选择（直接回车保持不变）"
+    if ($d -eq "1") { $cfg["UiPanelDock"] = "left" }
+    elseif ($d -eq "2") { $cfg["UiPanelDock"] = "right" }
+
+    Write-Host ""
+    Write-Host "  字号档位：[1] 紧凑  [2] 标准（推荐）  [3] 大号护眼"
+    $f = Read-Host "  请选择（直接回车保持不变）"
+    switch ($f) {
+        "1" { $cfg["UiFontSizePreset"] = "Compact" }
+        "2" { $cfg["UiFontSizePreset"] = "Standard" }
+        "3" { $cfg["UiFontSizePreset"] = "Large" }
+    }
+
+    Write-Host ""
+    Write-Host "  每日晨间推送：[1] 每天弹出  [2] 仅节日/绿雨等特殊日  [3] 关闭自动弹出"
+    $m = Read-Host "  请选择（直接回车保持不变）"
+    switch ($m) {
+        "1" { $cfg["MorningPopupMode"] = "Always" }
+        "2" { $cfg["MorningPopupMode"] = "SpecialDaysOnly" }
+        "3" { $cfg["MorningPopupMode"] = "Disabled" }
+    }
+
+    Save-ConfigJson $configPath $cfg
+    Write-Ok "外观与交互配置已保存！进游戏立即生效（如已安装 GMCM 也可随时在游戏里切换）。"
+}
+
+function Show-EnvironmentStatus([string]$gameDir) {
+    Write-Host ""
+    Write-Host "---------------- 环境与安装状态自检 ----------------" -ForegroundColor Cyan
+    $srcDir = Find-ModSourceDir
+    Write-Info ("安装包源目录：{0}" -f $(if ($srcDir) { $srcDir } else { "未找到" }))
+    Write-Info ("检测游戏目录：{0}" -f $(if ($gameDir) { $gameDir } else { "未自动检测到（可用自定义安装指定）" }))
+
+    if ($gameDir -and (Test-Path $gameDir)) {
+        $hasSmapi = Test-Path (Join-Path $gameDir "StardewModdingAPI.exe")
+        $hasGmcm  = Test-Path (Join-Path $gameDir "Mods\GenericModConfigMenu")
+        $modDir   = Join-Path $gameDir "Mods\PelicanPocket"
+        $modVer   = "未安装"
+        if (Test-Path (Join-Path $modDir "manifest.json")) {
+            try {
+                $mf = Get-Content (Join-Path $modDir "manifest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+                $modVer = "已安装 v$($mf.Version)"
+            } catch { $modVer = "已安装" }
+        }
+        if ($hasSmapi) { Write-Ok "SMAPI：已安装" } else { Write-Warn "SMAPI：未安装（https://smapi.io）" }
+        if ($hasGmcm)  { Write-Ok "GMCM：已安装" }  else { Write-Warn "GMCM：未安装（可选，推荐安装）" }
+        Write-Info "PelicanPocket 状态：$modVer"
+
+        $cfgPath = Join-Path $modDir "config.json"
+        if (Test-Path $cfgPath) {
+            $cfg = Get-OrCreateConfig $cfgPath
+            Write-Info ("外观设置：主题={0} | 停靠={1} | 字号={2} | 宽度={3}" -f $cfg["UiThemePreset"], $cfg["UiPanelDock"], $cfg["UiFontSizePreset"], $cfg["UiPanelWidth"])
+            Write-Info ("AI 参谋：启用={0} | 服务商={1} | 密钥={2}" -f $cfg["AiEnabled"], $cfg["AiProvider"], (Mask-Secret $cfg["AiApiKey"]))
+        } else {
+            Write-Info "配置文件：尚未生成（首次启动游戏或运行配置向导后自动创建）"
+        }
+    }
+
+    $sysProxy = Get-WindowsSystemProxy
+    Write-Info ("Windows 系统代理：{0}" -f $(if ($sysProxy) { $sysProxy } else { "未开启" }))
+}
+
+# -----------------------------------------------------------------------------
+# 主入口
+# -----------------------------------------------------------------------------
+Write-Banner
+$detectedGameDir = Find-StardewGameDir
+
+if ($SelfCheck) {
+    Show-EnvironmentStatus $detectedGameDir
+    exit 0
+}
+
+while ($true) {
+    Write-Host ""
+    if ($detectedGameDir) {
+        Write-Host "  当前游戏目录：$detectedGameDir" -ForegroundColor DarkCyan
+    } else {
+        Write-Host "  当前游戏目录：未自动找到（请选择 [2] 自定义安装）" -ForegroundColor Yellow
+    }
+    Write-Host ""
+    Write-Host "  [1] 快速安装 / 升级 Mod（推荐小白 · 自动找目录并保留旧配置）" -ForegroundColor Green
+    Write-Host "  [2] 自定义安装（手动选择游戏目录 / 可选重置配置）"
+    Write-Host "  [3] 配置 AI 深度参谋 + 一键测试连接"
+    Write-Host "  [4] 快速自定义外观（主题配色 / 左右停靠 / 字号 / 晨间推送）"
+    Write-Host "  [5] 查看当前环境与配置自检"
+    Write-Host "  [0] 退出"
+    Write-Host ""
+
+    $op = Read-Host "  请输入数字并回车"
+    switch ($op) {
+        "1" {
+            if (-not $detectedGameDir) {
+                $detectedGameDir = Select-CustomGameDir
+            }
+            if (Invoke-InstallMod -gameDir $detectedGameDir -keepExistingConfig $true) {
+                $cfgNow = Read-Host "  是否现在顺便配置 AI 参谋？(Y/N，默认 N，本地功能已可直接免费使用)"
+                if ($cfgNow -match "^[yY]") {
+                    Invoke-AiWizard $detectedGameDir
+                }
+            }
+        }
+        "2" {
+            $customDir = Select-CustomGameDir
+            if ($customDir) {
+                $detectedGameDir = $customDir
+                $keep = Read-Host "  如果已有旧配置，是否保留原 API Key 与关注人物？(Y/N，默认 Y)"
+                $keepBool = ($keep -notmatch "^[nN]")
+                if (Invoke-InstallMod -gameDir $detectedGameDir -keepExistingConfig $keepBool) {
+                    $cfgNow = Read-Host "  是否继续配置 AI 参谋或外观？(1=配AI / 2=改外观 / 回车跳过)"
+                    if ($cfgNow -eq "1") { Invoke-AiWizard $detectedGameDir }
+                    elseif ($cfgNow -eq "2") { Invoke-UiQuickConfig $detectedGameDir }
+                }
+            }
+        }
+        "3" {
+            if (-not $detectedGameDir) { $detectedGameDir = Select-CustomGameDir }
+            if ($detectedGameDir) { Invoke-AiWizard $detectedGameDir }
+        }
+        "4" {
+            if (-not $detectedGameDir) { $detectedGameDir = Select-CustomGameDir }
+            if ($detectedGameDir) { Invoke-UiQuickConfig $detectedGameDir }
+        }
+        "5" {
+            Show-EnvironmentStatus $detectedGameDir
+        }
+        "0" {
+            Write-Host "  祝你在鹈鹕镇玩得开心！" -ForegroundColor Green
+            break
+        }
+        default {
+            Write-Warn "无效选项，请输入 0~5。"
+        }
+    }
+    if ($op -eq "0") { break }
+}

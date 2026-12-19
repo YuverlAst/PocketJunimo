@@ -50,7 +50,7 @@ public static class GmcmRegistrar
             getValue: () => getConfig().ShowCornerBadge,
             setValue: val => getConfig().ShowCornerBadge = val,
             name: () => "显示角落极简小图标",
-            tooltip: () => "在屏幕右下角显示一个极小的像素手机图标，方便鼠标点击打开。"
+            tooltip: () => "在屏幕左下角显示一个极小的像素手机图标，方便鼠标点击打开。"
         );
 
         gmcm.AddTextOption(
@@ -85,6 +85,65 @@ public static class GmcmRegistrar
             tooltip: () => "逗号分隔 NPC 英文名，如 Abigail, Sebastian；更推荐直接在游戏内人物标签页点选关注。"
         );
 
+        gmcm.AddSectionTitle(manifest, () => "外观与排版（保存即生效，无需手动改文件）");
+
+        gmcm.AddTextOption(
+            mod: manifest,
+            getValue: () => getConfig().UiThemePreset,
+            setValue: val => getConfig().UiThemePreset = val,
+            name: () => "机身与配色主题",
+            tooltip: () => "一键切换手机外壳与文字配色；选「自定义」则读取 assets/theme.json。",
+            allowedValues: new[] { "SteelBlue", "Charcoal", "SilverLight", "WarmWood", "Custom" },
+            formatAllowedValue: val => val switch
+            {
+                "SteelBlue" => "钢蓝金属（默认推荐）",
+                "Charcoal" => "复古炭灰",
+                "SilverLight" => "浅银护眼",
+                "WarmWood" => "星露暖木",
+                "Custom" => "自定义（读取 theme.json）",
+                _ => val
+            }
+        );
+
+        gmcm.AddTextOption(
+            mod: manifest,
+            getValue: () => getConfig().UiPanelDock,
+            setValue: val => getConfig().UiPanelDock = val,
+            name: () => "手机停靠位置",
+            tooltip: () => "默认停靠屏幕左侧，避开星露谷原版右上角时钟与右下角体力条。",
+            allowedValues: new[] { "left", "right" },
+            formatAllowedValue: val => val.Equals("right", StringComparison.OrdinalIgnoreCase)
+                ? "屏幕右侧"
+                : "屏幕左侧（推荐）"
+        );
+
+        gmcm.AddTextOption(
+            mod: manifest,
+            getValue: () => getConfig().UiFontSizePreset,
+            setValue: val => getConfig().UiFontSizePreset = val,
+            name: () => "界面字号档位",
+            tooltip: () => "一键联动调整标题、正文与行距，适配不同分辨率与观看距离。",
+            allowedValues: new[] { "Compact", "Standard", "Large" },
+            formatAllowedValue: val => val switch
+            {
+                "Compact" => "紧凑（同屏显示更多）",
+                "Standard" => "标准（推荐）",
+                "Large" => "大号护眼",
+                _ => val
+            }
+        );
+
+        gmcm.AddNumberOption(
+            mod: manifest,
+            getValue: () => getConfig().UiPanelWidth,
+            setValue: val => getConfig().UiPanelWidth = val,
+            name: () => "面板宽度（像素）",
+            tooltip: () => "调节手机宽度，默认 400。",
+            min: 360,
+            max: 480,
+            interval: 10
+        );
+
         gmcm.AddSectionTitle(manifest, () => "AI 深度参谋（可选，按需手动触发）");
 
         gmcm.AddParagraph(
@@ -105,8 +164,22 @@ public static class GmcmRegistrar
             getValue: () => getConfig().AiProvider,
             setValue: val => getConfig().AiProvider = val,
             name: () => "AI 模型提供商",
-            tooltip: () => "原生支持 OpenAI 兼容协议、Google Gemini 与 Anthropic Claude。",
-            allowedValues: SupportedProviders
+            tooltip: () => "国内玩家推荐 DeepSeek / 通义千问 / Kimi / 智谱（直连）；海外模型会自动读取 Windows 系统代理。",
+            allowedValues: SupportedProviders,
+            formatAllowedValue: val => val switch
+            {
+                "DeepSeek" => "DeepSeek（推荐·国内直连）",
+                "Qwen" => "通义千问（国内直连）",
+                "Kimi" => "Kimi 月之暗面（国内直连）",
+                "Zhipu" => "智谱清言（国内直连）",
+                "Gemini" => "Google Gemini（需代理）",
+                "OpenAI" => "OpenAI（需代理）",
+                "Claude" => "Anthropic Claude（需代理）",
+                "OpenRouter" => "OpenRouter 聚合（需代理）",
+                "Ollama" => "Ollama（本机免费离线）",
+                "CustomOpenAI" => "自定义兼容接口 / 中转站",
+                _ => val
+            }
         );
 
         gmcm.AddTextOption(

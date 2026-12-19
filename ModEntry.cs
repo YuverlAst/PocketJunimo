@@ -90,6 +90,12 @@ public sealed class ModEntry : Mod
             this.Monitor.Log($"加载主题失败，将使用内置默认值：{themeErr}", LogLevel.Warn);
         }
 
+        _theme.ApplyUserOverrides(
+            _config.UiThemePreset,
+            _config.UiPanelDock,
+            _config.UiFontSizePreset,
+            _config.UiPanelWidth);
+
         string guidePath = Path.Combine(this.Helper.DirectoryPath, "assets", "guide-1.6.zh.json");
         try
         {
@@ -267,5 +273,6 @@ public sealed class ModEntry : Mod
     private void SaveConfig()
     {
         this.Helper.WriteConfig(_config);
+        ReloadAssets(logResult: false);
     }
 }

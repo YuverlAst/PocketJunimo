@@ -32,6 +32,18 @@ public sealed class ModConfig : IAiSettings
     /// <summary>当前锁定的任务标识（ID 或标题）。</summary>
     public string PinnedQuestKey { get; set; } = "";
 
+    /// <summary>界面配色预设：SteelBlue / Charcoal / SilverLight / WarmWood / Custom。</summary>
+    public string UiThemePreset { get; set; } = "SteelBlue";
+
+    /// <summary>手机面板停靠位置：left / right。</summary>
+    public string UiPanelDock { get; set; } = "left";
+
+    /// <summary>界面字号档位：Compact / Standard / Large。</summary>
+    public string UiFontSizePreset { get; set; } = "Standard";
+
+    /// <summary>手机面板宽度（像素，360~480）。</summary>
+    public int UiPanelWidth { get; set; } = 400;
+
     /// <summary>是否启用可选的多模型 AI 深度参谋（仅手动点击触发，平时 0 消耗）。</summary>
     public bool AiEnabled { get; set; } = true;
 
