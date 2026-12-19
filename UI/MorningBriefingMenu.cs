@@ -23,9 +23,11 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
     private Rectangle _openButton;
     private Rectangle _closeButton;
+    private Rectangle _homeButton;
     private Rectangle _npcLineBounds;
     private int _focusNpcIndex;
     private bool _npcLineHovered;
+    private bool _homeHovered;
     private int _focusedButton;
     private int _lastMouseX = -1;
     private int _lastMouseY = -1;
@@ -78,8 +80,8 @@ public sealed class MorningBriefingMenu : IClickableMenu
     {
         int innerLeft = this.xPositionOnScreen + 24;
         int innerW = this.width - 48;
-        int btnH = 38;
-        int btnY = this.yPositionOnScreen + this.height - btnH - 22;
+        int btnH = 40;
+        int btnY = this.yPositionOnScreen + this.height - btnH - 24;
         int gap = 12;
         int halfW = (innerW - gap) / 2;
         _openButton = new Rectangle(innerLeft, btnY, halfW, btnH);
@@ -107,6 +109,13 @@ public sealed class MorningBriefingMenu : IClickableMenu
             return;
         }
 
+        if (!_homeButton.IsEmpty && _homeButton.Contains(x, y))
+        {
+            Game1.playSound("bigDeSelect");
+            this.exitThisMenuNoSound();
+            return;
+        }
+
         if (_closeButton.Contains(x, y) || !this.isWithinBounds(x, y))
         {
             Game1.playSound("bigDeSelect");
@@ -123,6 +132,7 @@ public sealed class MorningBriefingMenu : IClickableMenu
     public override void performHoverAction(int x, int y)
     {
         _npcLineHovered = _focusNpcs.Count > 1 && !_npcLineBounds.IsEmpty && _npcLineBounds.Contains(x, y);
+        _homeHovered = !_homeButton.IsEmpty && _homeButton.Contains(x, y);
 
         if (x == _lastMouseX && y == _lastMouseY)
             return;
@@ -295,7 +305,7 @@ public sealed class MorningBriefingMenu : IClickableMenu
             cursorOffset += npcBlockH + 8;
         }
 
-        int desiredHeight = Math.Min(cursorOffset + 68, Game1.uiViewport.Height - 48);
+        int desiredHeight = Math.Min(cursorOffset + 74, Game1.uiViewport.Height - 48);
         if (this.height != desiredHeight)
         {
             this.height = desiredHeight;
@@ -304,7 +314,10 @@ public sealed class MorningBriefingMenu : IClickableMenu
         }
 
         var outer = new Rectangle(this.xPositionOnScreen, this.yPositionOnScreen, this.width, this.height);
-        TextWrapHelper.DrawStardewWoodFrame(b, outer);
+        // 统一复古木壳掌中宝外观（听筒 + 天气灯 + 底部小圆键）+ 原版圆角木质双按钮
+        _homeButton = TextWrapHelper.DrawPocketShellFrame(b, outer, _dayCtx, _homeHovered);
+        TextWrapHelper.DrawWoodButtonBox(b, _openButton, _focusedButton == 0 ? new Color(255, 244, 210) : new Color(224, 236, 208));
+        TextWrapHelper.DrawWoodButtonBox(b, _closeButton, _focusedButton == 1 ? new Color(255, 244, 210) : new Color(238, 220, 188));
 
         // 切换平滑采样绘制缩放中文字体，保证笔画清晰
         b.End();
@@ -372,9 +385,9 @@ public sealed class MorningBriefingMenu : IClickableMenu
             }
         }
 
-        // 5. 底部按钮
-        DrawActionButton(b, font, _openButton, Game1.options.gamepadControls ? "[A] 打开掌中宝" : "打开掌中宝", _focusedButton == 0, _theme.AccentGreen, m.BodyScale);
-        DrawActionButton(b, font, _closeButton, Game1.options.gamepadControls ? "[B] 收起" : "收起 (ESC)", _focusedButton == 1, _theme.TabInactiveBg, m.BodyScale, darkText: _focusedButton != 1);
+        // 6. 底部按钮文字（木质按钮底座已在上方 PointClamp 阶段绘制）
+        DrawButtonLabel(b, font, _openButton, Game1.options.gamepadControls ? "[A] 打开掌中宝" : "打开掌中宝", _focusedButton == 0 ? _theme.AccentGreen : _theme.TextPrimary, m.BodyScale);
+        DrawButtonLabel(b, font, _closeButton, Game1.options.gamepadControls ? "[B] 收起" : "收起 (ESC)", _theme.TextPrimary, m.BodyScale);
 
         b.End();
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
@@ -394,19 +407,15 @@ public sealed class MorningBriefingMenu : IClickableMenu
         }
     }
 
-    private void DrawActionButton(SpriteBatch b, SpriteFont font, Rectangle rect, string label, bool focused, Color bg, float scale, bool darkText = false)
+    private static void DrawButtonLabel(SpriteBatch b, SpriteFont font, Rectangle rect, string label, Color color, float scale)
     {
-        Color fill = focused ? bg : Color.Lerp(bg, _theme.ScreenBg, 0.25f);
-        Color border = focused ? _theme.SelectedBorder : _theme.TabBorder;
-        TextWrapHelper.DrawSoftCard(b, rect, fill, border, focused ? 3 : 2);
         var sz = TextWrapHelper.MeasureGameFont(font, label, scale);
-        Color txtColor = darkText ? _theme.TextPrimary : Color.White;
         TextWrapHelper.DrawScaledText(
             b,
             font,
             label,
             new Vector2(rect.Center.X - sz.Width / 2f, rect.Center.Y - sz.Height / 2f),
-            txtColor,
+            color,
             scale);
     }
 }
