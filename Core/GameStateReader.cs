@@ -564,8 +564,7 @@ public sealed class GameStateReader
             return empty;
 
         var backLayer = location.Map.GetLayer("Back");
-        var buildingsLayer = location.Map.GetLayer("Buildings");
-        if (backLayer is null || buildingsLayer is null)
+        if (backLayer is null)
             return empty;
 
         int w = backLayer.LayerWidth;
@@ -586,6 +585,9 @@ public sealed class GameStateReader
                 if (owners.Count > 0)
                 {
                     walkable[x, y] = true;
+                    // 门洞上下 1 格若也有地板，确保联通不被门框瓦片阻断
+                    if (y - 1 >= 0 && backLayer.Tiles[x, y - 1] is not null)
+                        walkable[x, y - 1] = true;
                     bool canOpen = owners.Any(name =>
                         Game1.player.getFriendshipHeartLevelForNPC(name) >= 2 ||
                         string.Equals(Game1.player.spouse, name, StringComparison.OrdinalIgnoreCase));
@@ -597,10 +599,18 @@ public sealed class GameStateReader
                     continue;
                 }
 
-                bool hasBack = backLayer.Tiles[x, y] is not null;
-                bool hasBuilding = buildingsLayer.Tiles[x, y] is not null;
-                bool isPassable = location.doesTileHaveProperty(x, y, "Passable", "Buildings") is not null;
-                walkable[x, y] = hasBack && (!hasBuilding || isPassable);
+                // 普通无锁门（location.doors 里登记的室内门）也视为可通行通道
+                if (location.doors.ContainsKey(new Point(x, y)))
+                {
+                    walkable[x, y] = true;
+                    continue;
+                }
+
+                if (!walkable[x, y])
+                {
+                    walkable[x, y] = backLayer.Tiles[x, y] is not null
+                        && location.isTilePassable(new xTile.Dimensions.Location(x, y), Game1.viewport);
+                }
             }
         }
 
@@ -621,6 +631,52 @@ public sealed class GameStateReader
         }
 
         return new IndoorBedroomReachability.PrecomputedMapReachability(walkable, lockedDoors, entries, true);
+    }
+
+    public string BuildNpcDebugReport(string npcQuery)
+    {
+        var npc = Game1.getCharacterFromName(npcQuery);
+        if (npc is null)
+            return $"未找到 NPC：{npcQuery}";
+
+        var sb = new System.Text.StringBuilder();
+        var cache = new Dictionary<string, IndoorBedroomReachability.PrecomputedMapReachability>(StringComparer.OrdinalIgnoreCase);
+        int hearts = Game1.player.getFriendshipHeartLevelForNPC(npc.Name);
+        string locName = npc.currentLocation?.Name ?? "(null)";
+        bool nowLocked = IsTileInLockedBedroom(locName, npc.TilePoint, cache);
+        sb.AppendLine($"NPC={npc.Name}({npc.displayName}) hearts={hearts} DefaultMap={npc.DefaultMap} CurLoc={locName} Tile=({npc.TilePoint.X},{npc.TilePoint.Y}) NowInLockedBedroom={nowLocked}");
+
+        if (npc.currentLocation is not null)
+        {
+            var loc = npc.currentLocation;
+            var back = loc.Map?.GetLayer("Back");
+            if (back is not null)
+            {
+                var foundDoors = new List<string>();
+                for (int x = 0; x < back.LayerWidth; x++)
+                {
+                    for (int y = 0; y < back.LayerHeight; y++)
+                    {
+                        string? act = loc.doesTileHaveProperty(x, y, "Action", "Buildings");
+                        if (!string.IsNullOrWhiteSpace(act) && act.Contains("Door", StringComparison.OrdinalIgnoreCase))
+                            foundDoors.Add($"({x},{y})={act}");
+                    }
+                }
+                sb.AppendLine($"DoorsIn[{locName}]: {(foundDoors.Count > 0 ? string.Join(", ", foundDoors) : "NONE")}");
+            }
+        }
+
+        if (npc.Schedule is not null)
+        {
+            foreach (var kv in npc.Schedule.OrderBy(k => k.Key))
+            {
+                Point endTile = kv.Value.route is { Count: > 0 } ? kv.Value.route.Last() : Point.Zero;
+                bool stopLocked = IsScheduleStopInLockedBedroom(kv.Value, cache);
+                sb.AppendLine($"  {kv.Key} -> {kv.Value.targetLocationName} end=({endTile.X},{endTile.Y}) routeLen={kv.Value.route?.Count ?? 0} inLockedBedroom={stopLocked}");
+            }
+        }
+
+        return sb.ToString();
     }
 
     private static WorldUnlockFlags CaptureWorldUnlockFlags()

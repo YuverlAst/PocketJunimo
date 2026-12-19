@@ -54,6 +54,13 @@ public sealed class ModEntry : Mod
         {
             if (Context.IsWorldReady) OpenMorningBriefing();
         });
+        helper.ConsoleCommands.Add("pj_debug_npc", "打印指定 NPC 的实时坐标、门禁与日程卧室判定（如 pj_debug_npc Abigail）。", (_, args) =>
+        {
+            if (!Context.IsWorldReady || _stateReader is null)
+                return;
+            string name = args.Length > 0 ? args[0] : "Abigail";
+            this.Monitor.Log(_stateReader.BuildNpcDebugReport(name), LogLevel.Info);
+        });
     }
 
     protected override void Dispose(bool disposing)
