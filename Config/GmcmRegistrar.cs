@@ -50,7 +50,7 @@ public static class GmcmRegistrar
             getValue: () => getConfig().ShowCornerBadge,
             setValue: val => getConfig().ShowCornerBadge = val,
             name: () => "显示角落极简小图标",
-            tooltip: () => "在屏幕左下角显示一个极小的像素手机图标，方便鼠标点击打开。"
+            tooltip: () => "在屏幕左下角显示极小像素手机图标（键鼠可直接点击打开；纯手柄玩家可按需关闭）。"
         );
 
         gmcm.AddTextOption(
@@ -62,7 +62,7 @@ public static class GmcmRegistrar
             allowedValues: new[] { "Always", "SpecialDaysOnly", "Disabled" },
             formatAllowedValue: val => val switch
             {
-                "Always" => "每天弹出（精简卡片，B 键秒关）",
+                "Always" => "每天弹出（精简卡片，ESC / 右键 / B 键秒关）",
                 "SpecialDaysOnly" => "仅节日 / 绿雨 / 书商 / 换季等特殊日弹出",
                 "Disabled" => "关闭自动弹出（仅手动呼出）",
                 _ => val
@@ -148,7 +148,7 @@ public static class GmcmRegistrar
 
         gmcm.AddParagraph(
             manifest,
-            () => "本地晨间简报、任务库存检查、NPC 礼物与日程全部零费用离线运行。仅当你主动点击「参谋」标签中的建议按钮时，才会向下方配置的模型发起请求。"
+            () => "本地晨间简报、任务库存检查、NPC 礼物与日程全部零费用离线运行。仅当你主动触发「参谋」标签中的建议按钮时，才会向下方配置的模型发起请求。"
         );
 
         gmcm.AddBoolOption(
