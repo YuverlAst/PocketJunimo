@@ -59,6 +59,16 @@ public sealed class GameStateReader
                 freeSlots++;
         }
 
+        bool hasHorse = false;
+        try
+        {
+            hasHorse = Game1.player.mount is not null || Utility.findHorse(Guid.Empty) is not null || Game1.getFarm()?.buildings.Any(b => b.buildingType.Value == "Stable") == true;
+        }
+        catch
+        {
+            hasHorse = false;
+        }
+
         return new DayContextSnapshot
         {
             Year = Game1.year,
@@ -79,9 +89,11 @@ public sealed class GameStateReader
             Stamina = (int)Math.Round(Game1.player.Stamina),
             MaxStamina = Game1.player.MaxStamina,
             FreeInventorySlots = freeSlots,
+            CurrentLocationInternalName = Game1.player.currentLocation?.Name ?? "Farm",
             CurrentLocationName = LocationNameMapper.GetReadableName(
                 Game1.player.currentLocation?.Name,
                 Game1.player.currentLocation),
+            HasHorse = hasHorse,
             MissingBundleItemIds = ReadMissingCommunityCenterBundleItemIds()
         };
     }
@@ -253,6 +265,7 @@ public sealed class GameStateReader
                 canGiftToday = fs.GiftsToday == 0 && (isBirthday || fs.GiftsThisWeek < 2);
             }
             var (schedL1, schedL2) = BuildNpcScheduleInfo(npc);
+            string nextWindow = BuildUpcomingScheduleWindow(npc, Game1.timeOfDay);
 
             var profile = new NpcProfile
             {
@@ -262,7 +275,9 @@ public sealed class GameStateReader
                 FriendshipHearts = hearts,
                 IsBirthdayToday = isBirthday,
                 CanGiftToday = canGiftToday,
+                CurrentLocationInternalName = npc.currentLocation?.Name ?? "",
                 CurrentLocationName = LocationNameMapper.GetReadableName(npc.currentLocation?.Name, npc.currentLocation),
+                NextScheduleWindow = nextWindow,
                 ScheduleSummaryLevel1 = schedL1,
                 ScheduleDetailLevel2 = schedL2
             };
@@ -347,6 +362,21 @@ public sealed class GameStateReader
             $"{AdvisorRuleEngine.FormatTime(kv.Key)} {LocationNameMapper.GetReadableName(kv.Value.targetLocationName)}"));
 
         return (areaL1, scheduleL2);
+    }
+
+    private static string BuildUpcomingScheduleWindow(NPC npc, int currentTimeOfDay)
+    {
+        if (npc.Schedule is null || npc.Schedule.Count == 0)
+            return "";
+
+        var upcoming = npc.Schedule
+            .Where(kv => kv.Key >= currentTimeOfDay)
+            .OrderBy(kv => kv.Key)
+            .Take(2)
+            .Select(kv => $"{AdvisorRuleEngine.FormatTime(kv.Key)}去{LocationNameMapper.GetReadableName(kv.Value.targetLocationName)}")
+            .ToList();
+
+        return upcoming.Count > 0 ? string.Join(" -> ", upcoming) : "今日后续无移动";
     }
 
     private static void PopulateNpcGifts(NpcProfile profile, NPC npc, List<OwnedItemRecord> groupedOwned)

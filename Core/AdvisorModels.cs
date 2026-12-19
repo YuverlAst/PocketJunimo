@@ -20,7 +20,9 @@ public sealed class DayContextSnapshot
     public int Stamina { get; set; }
     public int MaxStamina { get; set; } = 270;
     public int FreeInventorySlots { get; set; }
+    public string CurrentLocationInternalName { get; set; } = "Farm";
     public string CurrentLocationName { get; set; } = "农场";
+    public bool HasHorse { get; set; }
     public HashSet<string> MissingBundleItemIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public int DaysLeftInSeason => Math.Max(0, 28 - DayOfMonth);
@@ -97,7 +99,9 @@ public sealed class NpcProfile
     public int FriendshipHearts { get; set; }
     public bool IsBirthdayToday { get; set; }
     public bool CanGiftToday { get; set; } = true;
+    public string CurrentLocationInternalName { get; set; } = "";
     public string CurrentLocationName { get; set; } = "";
+    public string NextScheduleWindow { get; set; } = "";
     public string ScheduleSummaryLevel1 { get; set; } = "";
     public string ScheduleDetailLevel2 { get; set; } = "";
     public List<GiftMatchItem> BackpackGifts { get; set; } = new();

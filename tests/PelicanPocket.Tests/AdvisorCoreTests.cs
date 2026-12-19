@@ -265,10 +265,11 @@ public sealed class AdvisorCoreTests
             Year = 1,
             Season = "spring",
             DayOfMonth = 12,
-            TimeOfDay = 930,
+            TimeOfDay = 600,
             IsRaining = true,
             Money = 1200,
-            CurrentLocationName = "鹈鹕镇广场"
+            CurrentLocationInternalName = "FarmHouse",
+            CurrentLocationName = "农舍"
         };
         var quests = new List<QuestAdvice>
         {
@@ -276,16 +277,41 @@ public sealed class AdvisorCoreTests
         };
         var npcs = new List<NpcProfile>
         {
-            new() { DisplayName = "阿比盖尔", IsTracked = true, CurrentLocationName = "皮埃尔杂货店" }
+            new()
+            {
+                DisplayName = "潘妮",
+                IsTracked = true,
+                FriendshipHearts = 1,
+                CurrentLocationInternalName = "Trailer",
+                CurrentLocationName = "潘姆与潘妮家",
+                NextScheduleWindow = "09:00去鹈鹕镇广场"
+            }
         };
 
         string prompt = PromptContextBuilder.BuildUserPrompt(AiPromptPreset.TodayRoute, ctx, Array.Empty<ProgressiveTip>(), quests, npcs);
 
         Assert.Contains("春季12日", prompt);
-        Assert.Contains("鹈鹕镇广场", prompt);
+        Assert.Contains("去镇广场约40分", prompt);
+        Assert.Contains("09:00开门", prompt);
         Assert.Contains("[追踪中]送鱼", prompt);
-        Assert.Contains("阿比盖尔", prompt);
-        Assert.True(prompt.Length < 1000);
+        Assert.Contains("潘妮", prompt);
+        Assert.Contains("09:00去鹈鹕镇广场", prompt);
+        Assert.Contains("<2心不可进卧室", prompt);
+        Assert.True(prompt.Length < 1100);
+    }
+
+    [Fact]
+    public void TravelTimeEstimator_EstimatesWalkingAndMountedTimesAccurately()
+    {
+        Assert.Equal(40, TravelTimeEstimator.EstimateMinutes("FarmHouse", "Town", hasHorse: false));
+        Assert.Equal(30, TravelTimeEstimator.EstimateMinutes("FarmHouse", "Town", hasHorse: true));
+        Assert.Equal(30, TravelTimeEstimator.EstimateMinutes("Mine", "SeedShop", hasHorse: false));
+        Assert.Equal(10, TravelTimeEstimator.EstimateMinutes("FarmHouse", "Farm", hasHorse: false));
+
+        string summary = TravelTimeEstimator.BuildCompactSummary("FarmHouse", hasHorse: false);
+        Assert.Contains("步行：", summary);
+        Assert.Contains("去镇广场约40分", summary);
+        Assert.Contains("去矿井约40分", summary);
     }
 
     private sealed class StubHandler : HttpMessageHandler
