@@ -65,6 +65,19 @@ public sealed class QuestAdvice
     public string HintLevel3 { get; set; } = "";
 
     public int TotalOwned => BackpackCount + ChestHits.Sum(h => h.Count);
+
+    /// <summary>实际拥有的有效渐进层数（避免无增量内容时让玩家空点 3 次）。</summary>
+    public int MaxRevealLevel
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(HintLevel3))
+                return 3;
+            if (!string.IsNullOrWhiteSpace(HintLevel2) || !string.IsNullOrWhiteSpace(NpcScheduleLevel2))
+                return 2;
+            return 1;
+        }
+    }
 }
 
 public sealed class GiftMatchItem

@@ -112,6 +112,8 @@ public sealed class GameStateReader
 
             string? rawItemId = null;
             string? targetNpcName = null;
+            string? lostLocationInternal = null;
+            bool lostItemFound = false;
             int requiredCount = 1;
 
             switch (quest)
@@ -120,6 +122,13 @@ public sealed class GameStateReader
                     rawItemId = delivery.ItemId.Value;
                     targetNpcName = delivery.target.Value;
                     requiredCount = Math.Max(1, delivery.number.Value);
+                    break;
+                case LostItemQuest lost:
+                    rawItemId = lost.ItemId.Value;
+                    targetNpcName = lost.npcName.Value;
+                    lostLocationInternal = lost.locationOfItem.Value;
+                    lostItemFound = lost.itemFound.Value;
+                    requiredCount = 1;
                     break;
                 case FishingQuest fishing:
                     rawItemId = fishing.ItemId.Value;
@@ -142,17 +151,46 @@ public sealed class GameStateReader
                 var itemData = ItemRegistry.GetData(rawItemId) ?? ItemRegistry.GetData($"(O){bareId}");
                 advice.TargetItemName = itemData?.DisplayName ?? bareId;
                 advice.NeededForBundle = dayCtx.MissingBundleItemIds.Contains(bareId);
-
                 PopulateInventoryHits(advice, bareId, ownedItems);
-                PopulateItemHints(advice, bareId);
+            }
+
+            // 优先匹配结构化 1.6 剧情/信件任务攻略库（如镇长的短裤、罗宾斧子、黑莓篮子等）
+            var storyGuide = _guide.FindQuestGuide(quest.id.Value, advice.Title);
+            if (storyGuide is not null)
+            {
+                advice.HintLevel1 = lostItemFound
+                    ? $"已经找到「{advice.TargetItemName}」了，找机会交给对方即可。"
+                    : storyGuide.Level1;
+                advice.HintLevel2 = storyGuide.Level2;
+                advice.HintLevel3 = advice.NeededForBundle
+                    ? $"社区中心献祭仍缺「{advice.TargetItemName}」，优先确认留样。{storyGuide.Level3}"
+                    : storyGuide.Level3;
+            }
+            else if (!string.IsNullOrWhiteSpace(lostLocationInternal))
+            {
+                // 未收录在专项库中的寻物任务，也能直接从游戏内存读出失物地图
+                string locZh = LocationNameMapper.GetReadableName(lostLocationInternal);
+                advice.HintLevel1 = lostItemFound
+                    ? $"已经找到「{advice.TargetItemName}」，去交给目标村民即可。"
+                    : $"这件失物大概落在了山谷某处屋外或房内，可以多留意「{locZh}」一带。";
+                advice.HintLevel2 = $"失物所在地图：{locZh}。";
+                advice.HintLevel3 = "";
+            }
+            else if (!string.IsNullOrWhiteSpace(advice.TargetItemId))
+            {
+                PopulateItemHints(advice, advice.TargetItemId);
             }
             else
             {
-                advice.HintLevel1 = string.IsNullOrWhiteSpace(advice.Description)
-                    ? "查看游戏任务日志了解当前步骤。"
-                    : Truncate(advice.Description, 60);
-                advice.HintLevel2 = advice.Description;
-                advice.HintLevel3 = "若拿不准顺路安排，可切到「参谋」标签按需咨询 AI。";
+                // 纯文本/未收录任务：绝不重复抄写同一段描述，也绝不填充废话 L3
+                string objective = quest.currentObjective?.Trim() ?? "";
+                string desc = advice.Description.Trim();
+                advice.HintLevel1 = !string.IsNullOrWhiteSpace(objective) ? objective : desc;
+                advice.HintLevel2 = !string.IsNullOrWhiteSpace(desc) &&
+                                    !string.Equals(desc, advice.HintLevel1, StringComparison.Ordinal)
+                    ? desc
+                    : "";
+                advice.HintLevel3 = "";
             }
 
             if (!string.IsNullOrWhiteSpace(targetNpcName))
@@ -273,12 +311,13 @@ public sealed class GameStateReader
             "Cooking" => $"「{advice.TargetItemName}」是料理，可在升级农舍厨房制作或留意餐吧。",
             _ => $"目标物品为「{advice.TargetItemName}」，可留意商店、农场产出或野外采集。"
         };
-        advice.HintLevel2 = !string.IsNullOrWhiteSpace(data?.Description)
-            ? $"{advice.TargetItemName}：{data.Description}"
-            : $"目标物品 ID：{bareItemId}（需求数量：{advice.RequiredCount}）。";
+        advice.HintLevel2 = !string.IsNullOrWhiteSpace(data?.Description) &&
+                            !string.Equals(data.Description.Trim(), advice.HintLevel1, StringComparison.Ordinal)
+            ? $"{advice.TargetItemName}：{data.Description.Trim()}"
+            : "";
         advice.HintLevel3 = advice.NeededForBundle
-            ? $"【献祭冲突提醒】社区中心目前仍缺「{advice.TargetItemName}」，建议先确认是否留一份给献祭。"
-            : "若身上和箱子都没有且拿不准最快获取方式，可去「参谋」标签一键问 AI。";
+            ? $"社区中心目前仍缺「{advice.TargetItemName}」，建议先确认是否留一份给献祭。"
+            : "";
     }
 
     private static (string areaL1, string scheduleL2) BuildNpcScheduleInfo(NPC npc)

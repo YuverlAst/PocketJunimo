@@ -37,6 +37,33 @@ public sealed class AdvisorCoreTests
     }
 
     [Fact]
+    public void GuideRepository_StoryQuestsHaveDistinctNonEmptyProgressiveTiers()
+    {
+        var repo = GuideRepository.LoadFromFile(GuideJsonPath);
+        Assert.True(repo.AllQuestGuides.Count >= 20);
+
+        var shorts = repo.FindQuestGuide(null, "镇长的“短裤”");
+        Assert.NotNull(shorts);
+        Assert.Contains("牧场", shorts!.Level1);
+        Assert.Contains("玛妮", shorts.Level2);
+        Assert.Contains("2 心", shorts.Level2);
+        Assert.Contains("750g", shorts.Level3);
+
+        foreach (var q in repo.AllQuestGuides)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(q.Level1));
+            Assert.False(string.IsNullOrWhiteSpace(q.Level2));
+            Assert.NotEqual(q.Level1, q.Level2);
+            Assert.NotEqual(q.Level2, q.Level3);
+            Assert.DoesNotContain("AI", q.Level3, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // 未收录纯文本任务没有 L2/L3 时，MaxRevealLevel 应自动收缩为 1，不空转
+        var singleTier = new QuestAdvice { HintLevel1 = "仅有一层描述", HintLevel2 = "", HintLevel3 = "" };
+        Assert.Equal(1, singleTier.MaxRevealLevel);
+    }
+
+    [Fact]
     public void RuleEngine_Spring12_CalculatesAffordableStrawberriesInLevel3()
     {
         var repo = GuideRepository.LoadFromFile(GuideJsonPath);

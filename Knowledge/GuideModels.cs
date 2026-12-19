@@ -18,6 +18,27 @@ public sealed class GuideDatabase
 
     [JsonPropertyName("itemGuides")]
     public List<ItemGuideEntry> ItemGuides { get; set; } = new();
+
+    [JsonPropertyName("questGuides")]
+    public List<QuestGuideEntry> QuestGuides { get; set; } = new();
+}
+
+public sealed class QuestGuideEntry
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [JsonPropertyName("titleKeywords")]
+    public List<string> TitleKeywords { get; set; } = new();
+
+    [JsonPropertyName("level1")]
+    public string Level1 { get; set; } = "";
+
+    [JsonPropertyName("level2")]
+    public string Level2 { get; set; } = "";
+
+    [JsonPropertyName("level3")]
+    public string Level3 { get; set; } = "";
 }
 
 public sealed class SeasonalMilestoneEntry

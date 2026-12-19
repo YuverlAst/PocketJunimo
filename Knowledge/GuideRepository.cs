@@ -45,6 +45,8 @@ public sealed class GuideRepository
 
     public IReadOnlyList<ItemGuideEntry> AllItems => _db.ItemGuides;
 
+    public IReadOnlyList<QuestGuideEntry> AllQuestGuides => _db.QuestGuides;
+
     public IReadOnlyList<SeasonalMilestoneEntry> GetMilestonesForDay(string season, int dayOfMonth, int year)
     {
         string normalizedSeason = season.Trim().ToLowerInvariant();
@@ -77,6 +79,33 @@ public sealed class GuideRepository
             string trimmed = displayName.Trim();
             if (_itemsByName.TryGetValue(trimmed, out var byName))
                 return byName;
+        }
+
+        return null;
+    }
+
+    public QuestGuideEntry? FindQuestGuide(string? questId, string? questTitle)
+    {
+        if (!string.IsNullOrWhiteSpace(questId))
+        {
+            var byId = _db.QuestGuides.FirstOrDefault(q =>
+                string.Equals(q.Id, questId.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (byId is not null)
+                return byId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(questTitle))
+        {
+            string title = questTitle.Trim();
+            foreach (var q in _db.QuestGuides)
+            {
+                if (q.TitleKeywords.Any(kw =>
+                    !string.IsNullOrWhiteSpace(kw) &&
+                    title.Contains(kw, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return q;
+                }
+            }
         }
 
         return null;

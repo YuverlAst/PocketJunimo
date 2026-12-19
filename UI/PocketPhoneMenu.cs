@@ -634,7 +634,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
         foreach (var q in _quests)
         {
-            int level = GetRevealLevel($"quest:{q.Key}");
+            int maxLv = q.MaxRevealLevel;
+            int level = Math.Min(GetRevealLevel($"quest:{q.Key}"), maxLv);
             bool selected = _cards.Count == _selectedIndex;
             var blocks = new List<TextBlockSpec>();
 
@@ -671,10 +672,10 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 blocks.Add(new TextBlockSpec { Text = $"策略 · {q.HintLevel3}", Scale = m.BodyScale, ColorRole = "green" });
 
             string pinLabel = q.IsPinned ? "追踪中" : "追踪";
+            string titleWithProgress = maxLv > 1 ? $"{q.Title} ({level}/{maxLv})" : q.Title;
             var spec = new CardSpec
             {
-                HeaderTag = q.IsPinned ? "追踪中" : "",
-                Title = $"{q.Title} ({level}/3)",
+                Title = titleWithProgress,
                 ActionButtonLabel = pinLabel,
                 BodyBlocks = blocks
             };
@@ -684,12 +685,17 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
             string questKey = q.Key;
             bool wasPinned = q.IsPinned;
+            int capturedMaxLv = maxLv;
             _cards.Add(new InteractiveCard
             {
                 Id = questKey,
                 Bounds = TextWrapHelper.ToXnaRect(layout.CardBounds),
                 SecondaryBounds = layout.ActionButtonBounds.HasValue ? TextWrapHelper.ToXnaRect(layout.ActionButtonBounds.Value) : Rectangle.Empty,
-                PrimaryAction = () => CycleRevealLevel($"quest:{questKey}", 3),
+                PrimaryAction = () =>
+                {
+                    if (capturedMaxLv > 1)
+                        CycleRevealLevel($"quest:{questKey}", capturedMaxLv);
+                },
                 SecondaryAction = () =>
                 {
                     _config.PinnedQuestKey = wasPinned ? "" : questKey;
