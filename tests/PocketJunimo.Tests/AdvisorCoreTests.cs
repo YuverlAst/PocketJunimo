@@ -627,6 +627,56 @@ public sealed class AdvisorCoreTests
             npcDefaultMap: "SeedShop",
             firstScheduleTimeToday: 1030);
         Assert.True(abigail2Hearts.CanMeetNow);
+
+        // 复现用户实测截图场景：09:00 有一条卧室内部移动日程(IsInLockedBedroom=true)，10:30 才出卧室！
+        var abigailRealStops = new List<ScheduleStop>
+        {
+            new(900, "SeedShop", "皮埃尔杂货店", IsInLockedBedroom: true),
+            new(1030, "SeedShop", "皮埃尔杂货店", IsInLockedBedroom: false),
+            new(1300, "Forest", "煤矿森林", IsInLockedBedroom: false),
+            new(2000, "SeedShop", "皮埃尔杂货店", IsInLockedBedroom: true)
+        };
+        var abigailRealAt600 = LocationAccessEvaluator.EvaluateNpcMeetability(
+            "SeedShop", 600, 7, false, 1, abigailRealStops,
+            npcDefaultMap: "SeedShop", firstScheduleTimeToday: 900, isCurrentlyInLockedBedroom: true);
+        Assert.False(abigailRealAt600.CanMeetNow);
+        Assert.Contains("10:30出卧室在皮埃尔杂货店可遇", abigailRealAt600.EarliestMeetHint);
+
+        var abigailRealAt930 = LocationAccessEvaluator.EvaluateNpcMeetability(
+            "SeedShop", 930, 7, false, 1, abigailRealStops,
+            npcDefaultMap: "SeedShop", firstScheduleTimeToday: 900, isCurrentlyInLockedBedroom: true);
+        Assert.False(abigailRealAt930.CanMeetNow);
+        Assert.Contains("10:30出卧室在皮埃尔杂货店可遇", abigailRealAt930.EarliestMeetHint);
+    }
+
+    [Fact]
+    public void IndoorBedroomReachability_DetectsTilesBehindLockedDoorAndIgnoresHallway()
+    {
+        Assert.Equal(new[] { "Abigail" }, IndoorBedroomReachability.ParseDoorOwnerNpcNames("Door Abigail"));
+        Assert.Equal(new[] { "Robin", "Demetrius" }, IndoorBedroomReachability.ParseDoorOwnerNpcNames("Door Robin Demetrius"));
+        Assert.Empty(IndoorBedroomReachability.ParseDoorOwnerNpcNames("Message \"Hello\""));
+
+        // 构造 7x5 简化杂货店：x=0..2 大厅(入口在 1,4)，x=3 为墙(仅 3,2 是卧室门)，x=4..6 为阿比盖尔卧室
+        var walkable = new bool[7, 5];
+        var locked = new bool[7, 5];
+        for (int x = 0; x < 7; x++)
+        {
+            for (int y = 0; y < 5; y++)
+            {
+                if (x == 3 && y != 2)
+                    continue;
+                walkable[x, y] = true;
+            }
+        }
+        locked[3, 2] = true; // Door Abigail 锁着
+
+        var entries = new[] { (1, 4) };
+        Assert.False(IndoorBedroomReachability.IsTileBehindLockedDoor(walkable, locked, entries, 1, 2)); // 大厅可达
+        Assert.True(IndoorBedroomReachability.IsTileBehindLockedDoor(walkable, locked, entries, 5, 2));  // 卧室被锁门隔离
+
+        // 满2心解锁后，卧室变为可达
+        locked[3, 2] = false;
+        Assert.False(IndoorBedroomReachability.IsTileBehindLockedDoor(walkable, locked, entries, 5, 2));
     }
 
     [Fact]

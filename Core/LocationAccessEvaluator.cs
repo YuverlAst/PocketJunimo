@@ -12,7 +12,11 @@ public sealed class WorldUnlockFlags
     public bool HasIslandUnlocked { get; init; }
 }
 
-public sealed record ScheduleStop(int TimeOfDay, string LocationInternalName, string LocationDisplayName);
+public sealed record ScheduleStop(
+    int TimeOfDay,
+    string LocationInternalName,
+    string LocationDisplayName,
+    bool IsInLockedBedroom = false);
 
 public sealed record LocationAccessResult(bool CanEnter, string BlockReason, int OpensAtTime = 0);
 
@@ -209,7 +213,8 @@ public static class LocationAccessEvaluator
         WorldUnlockFlags? unlocks = null,
         string? npcDefaultMap = null,
         int? firstScheduleTimeToday = null,
-        bool isSleeping = false)
+        bool isSleeping = false,
+        bool isCurrentlyInLockedBedroom = false)
     {
         var nowAccess = EvaluateLocationAccess(
             currentLocationInternalName,
@@ -219,23 +224,21 @@ public static class LocationAccessEvaluator
             npcFriendshipHearts,
             unlocks);
 
-        // 0. 同地图卧室门禁：NPC 在自己家中且未满 2 心，若正在睡觉或尚未到达今天第一次离开卧室的日程时间，
-        //    即使大门已开（如皮埃尔杂货店 09:00 开门，阿比盖尔 10:30 才出卧室），玩家也无法进卧室送礼！
-        bool blockedInBedroom = false;
-        if (nowAccess.CanEnter &&
+        // 0. 同地图卧室门禁：
+        //    a) 差分 BFS 精确检测到 NPC 当前就在未满2心的锁门卧室内（如阿比盖尔 09:00~10:30 在杂货店卧室玩游戏机）
+        //    b) 或 NPC 正在睡觉 / 尚未到今天第一次日程移动时间（兜底单测或无地图数据场景）
+        bool blockedInBedroom = isCurrentlyInLockedBedroom;
+        if (!blockedInBedroom &&
+            nowAccess.CanEnter &&
             npcFriendshipHearts < 2 &&
             !string.IsNullOrWhiteSpace(currentLocationInternalName) &&
             IndoorMapsWithLockedBedrooms.Contains(currentLocationInternalName) &&
             string.Equals(currentLocationInternalName, npcDefaultMap, StringComparison.OrdinalIgnoreCase))
         {
             if (isSleeping)
-            {
                 blockedInBedroom = true;
-            }
             else if (firstScheduleTimeToday.HasValue && currentTimeOfDay < firstScheduleTimeToday.Value)
-            {
                 blockedInBedroom = true;
-            }
         }
 
         if (blockedInBedroom)
@@ -243,8 +246,12 @@ public static class LocationAccessEvaluator
             if (isSleeping)
                 return new NpcMeetabilityResult(false, "已回卧室休息(需≥2心)", "今日已休息，明天再送", true);
 
-            // 找到第一个离开卧室且建筑开门的时间点（允许同一地图内从卧室走到大厅，如 10:30 SeedShop）
-            foreach (var stop in upcomingStops.Where(s => s.TimeOfDay >= firstScheduleTimeToday!.Value).OrderBy(s => s.TimeOfDay))
+            // 顺着后续日程跳过同样还在卧室里的移动（如 09:00 卧室床->卧室电脑），找到第一个出卧室且建筑开门的节点
+            int minTime = !isCurrentlyInLockedBedroom && firstScheduleTimeToday.HasValue
+                ? Math.Max(currentTimeOfDay, firstScheduleTimeToday.Value)
+                : currentTimeOfDay;
+
+            foreach (var stop in upcomingStops.Where(s => s.TimeOfDay >= minTime && !s.IsInLockedBedroom).OrderBy(s => s.TimeOfDay))
             {
                 var stopAccess = EvaluateLocationAccess(
                     stop.LocationInternalName,
@@ -259,21 +266,27 @@ public static class LocationAccessEvaluator
                     string hint = sameMapHall
                         ? $"{AdvisorRuleEngine.FormatTime(stop.TimeOfDay)}出卧室在{stop.LocationDisplayName}可遇"
                         : $"{AdvisorRuleEngine.FormatTime(stop.TimeOfDay)}去{stop.LocationDisplayName}可遇";
-                    return new NpcMeetabilityResult(false, "未满2心进不了卧室", hint, false);
+                    string reason = nowAccess.CanEnter ? "未满2心进不了卧室" : $"{nowAccess.BlockReason}且进不了卧室";
+                    return new NpcMeetabilityResult(false, reason, hint, false);
                 }
             }
 
-            return new NpcMeetabilityResult(
-                false,
-                "未满2心进不了卧室",
-                $"{AdvisorRuleEngine.FormatTime(firstScheduleTimeToday!.Value)}出卧室后可遇",
-                false);
+            if (!isCurrentlyInLockedBedroom && firstScheduleTimeToday.HasValue && currentTimeOfDay < firstScheduleTimeToday.Value)
+            {
+                return new NpcMeetabilityResult(
+                    false,
+                    "未满2心进不了卧室",
+                    $"{AdvisorRuleEngine.FormatTime(firstScheduleTimeToday.Value)}出卧室后可遇",
+                    false);
+            }
+
+            return new NpcMeetabilityResult(false, "未满2心进不了卧室", "今日不出卧室，暂无法见面", true);
         }
 
         if (nowAccess.CanEnter)
             return new NpcMeetabilityResult(true, "", "", false);
 
-        // 情况 A：只是当前建筑还没到开门时间（如 08:30 在居民家，09:00 开门），且好感足够或已出卧室
+        // 情况 A：只是当前建筑还没到开门时间（如 08:30 在居民家，09:00 开门），且好感足够或开门时已出卧室
         if (nowAccess.OpensAtTime > currentTimeOfDay)
         {
             var openCheck = EvaluateLocationAccess(
@@ -285,20 +298,19 @@ public static class LocationAccessEvaluator
                 unlocks);
             if (openCheck.CanEnter)
             {
-                // 如果开门时 NPC 仍未满 2 心且还没到出卧室时间（如 08:30 问阿比盖尔：店 09:00 开但她 10:30 才出卧室），
-                // 不能误报“09:00开门后可见”，必须继续往后找到 10:30！
-                bool stillInBedroomAtOpen =
+                bool hasLockedStopAtOrBeforeOpen = upcomingStops.Any(s => s.IsInLockedBedroom && s.TimeOfDay <= nowAccess.OpensAtTime);
+                bool stillInBedroomAtOpen = hasLockedStopAtOrBeforeOpen || (
                     npcFriendshipHearts < 2 &&
                     !string.IsNullOrWhiteSpace(currentLocationInternalName) &&
                     IndoorMapsWithLockedBedrooms.Contains(currentLocationInternalName) &&
                     string.Equals(currentLocationInternalName, npcDefaultMap, StringComparison.OrdinalIgnoreCase) &&
                     firstScheduleTimeToday.HasValue &&
-                    nowAccess.OpensAtTime < firstScheduleTimeToday.Value;
+                    nowAccess.OpensAtTime < firstScheduleTimeToday.Value);
 
                 if (!stillInBedroomAtOpen)
                 {
                     var earlierStop = upcomingStops
-                        .Where(s => s.TimeOfDay >= currentTimeOfDay && s.TimeOfDay < nowAccess.OpensAtTime)
+                        .Where(s => s.TimeOfDay >= currentTimeOfDay && s.TimeOfDay < nowAccess.OpensAtTime && !s.IsInLockedBedroom)
                         .OrderBy(s => s.TimeOfDay)
                         .FirstOrDefault(s => EvaluateLocationAccess(s.LocationInternalName, s.TimeOfDay, dayOfMonth, isRaining, npcFriendshipHearts, unlocks).CanEnter);
 
@@ -320,7 +332,7 @@ public static class LocationAccessEvaluator
             }
         }
 
-        // 情况 B：当前门锁/休店/好感不足，顺着后续日程找第一个玩家能进入的地点
+        // 情况 B：当前门锁/休店/好感不足，顺着后续日程跳过卧室节点，找第一个玩家能进入的公共地点
         int minMeetTime = (npcFriendshipHearts < 2 && firstScheduleTimeToday.HasValue &&
                            !string.IsNullOrWhiteSpace(currentLocationInternalName) &&
                            IndoorMapsWithLockedBedrooms.Contains(currentLocationInternalName) &&
@@ -328,7 +340,7 @@ public static class LocationAccessEvaluator
             ? Math.Max(currentTimeOfDay, firstScheduleTimeToday.Value)
             : currentTimeOfDay;
 
-        foreach (var stop in upcomingStops.Where(s => s.TimeOfDay >= minMeetTime).OrderBy(s => s.TimeOfDay))
+        foreach (var stop in upcomingStops.Where(s => s.TimeOfDay >= minMeetTime && !s.IsInLockedBedroom).OrderBy(s => s.TimeOfDay))
         {
             var stopAccess = EvaluateLocationAccess(
                 stop.LocationInternalName,

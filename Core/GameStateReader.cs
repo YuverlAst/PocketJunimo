@@ -1,7 +1,9 @@
+using Microsoft.Xna.Framework;
 using PocketJunimo.Config;
 using PocketJunimo.Knowledge;
 using StardewValley;
 using StardewValley.Locations;
+using StardewValley.Pathfinding;
 using StardewValley.Quests;
 
 namespace PocketJunimo.Core;
@@ -314,6 +316,7 @@ public sealed class GameStateReader
         int curTime = dayCtx?.TimeOfDay ?? Game1.timeOfDay;
         bool isRaining = dayCtx?.IsRaining ?? Game1.isRaining;
         var unlocks = CaptureWorldUnlockFlags();
+        var mapReachCache = new Dictionary<string, IndoorBedroomReachability.PrecomputedMapReachability>(StringComparer.OrdinalIgnoreCase);
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Utility.ForEachCharacter(npc =>
@@ -337,9 +340,10 @@ public sealed class GameStateReader
                 giftsThisWeek = fs.GiftsThisWeek;
                 canGiftToday = fs.GiftsToday == 0 && (isBirthday || fs.GiftsThisWeek < 2);
             }
-            var (schedL1, schedL2) = BuildNpcScheduleInfo(npc);
-            string nextWindow = BuildUpcomingScheduleWindow(npc, curTime);
-            var upcomingStops = ExtractUpcomingScheduleStops(npc, curTime);
+            var (schedL1, schedL2) = BuildNpcScheduleInfo(npc, mapReachCache);
+            string nextWindow = BuildUpcomingScheduleWindow(npc, curTime, mapReachCache);
+            var upcomingStops = ExtractUpcomingScheduleStops(npc, curTime, mapReachCache);
+            bool isCurrentlyInLockedBedroom = IsTileInLockedBedroom(npc.currentLocation?.Name, npc.TilePoint, mapReachCache);
             int? firstScheduleTimeToday = npc.Schedule is not null && npc.Schedule.Count > 0
                 ? npc.Schedule.Keys.Min()
                 : null;
@@ -353,7 +357,8 @@ public sealed class GameStateReader
                 unlocks,
                 npcDefaultMap: npc.DefaultMap,
                 firstScheduleTimeToday: firstScheduleTimeToday,
-                isSleeping: npc.isSleeping.Value);
+                isSleeping: npc.isSleeping.Value,
+                isCurrentlyInLockedBedroom: isCurrentlyInLockedBedroom);
 
             var profile = new NpcProfile
             {
@@ -436,12 +441,16 @@ public sealed class GameStateReader
             : "";
     }
 
-    private static (string areaL1, string scheduleL2) BuildNpcScheduleInfo(NPC npc)
+    private static (string areaL1, string scheduleL2) BuildNpcScheduleInfo(
+        NPC npc,
+        Dictionary<string, IndoorBedroomReachability.PrecomputedMapReachability>? mapReachCache = null)
     {
         string currentLoc = LocationNameMapper.GetReadableName(npc.currentLocation?.Name, npc.currentLocation);
+        bool nowInBedroom = mapReachCache is not null && IsTileInLockedBedroom(npc.currentLocation?.Name, npc.TilePoint, mapReachCache);
+        string currentLocDisplay = nowInBedroom ? $"{currentLoc}(卧室)" : currentLoc;
         if (npc.Schedule is null || npc.Schedule.Count == 0)
         {
-            return ($"当前在「{currentLoc}」一带", $"当前在 {currentLoc}（今日无固定外出日程）");
+            return ($"当前在「{currentLocDisplay}」一带", $"当前在 {currentLocDisplay}（今日无固定外出日程）");
         }
 
         var ordered = npc.Schedule.OrderBy(kv => kv.Key).ToList();
@@ -451,14 +460,21 @@ public sealed class GameStateReader
             .Take(3)
             .ToList();
 
-        string areaL1 = $"目前在「{currentLoc}」，今日常去：{string.Join(" / ", distinctAreas)}";
+        string areaL1 = $"目前在「{currentLocDisplay}」，今日常去：{string.Join(" / ", distinctAreas)}";
         string scheduleL2 = string.Join(" -> ", ordered.Select(kv =>
-            $"{AdvisorRuleEngine.FormatTime(kv.Key)} {LocationNameMapper.GetReadableName(kv.Value.targetLocationName)}"));
+        {
+            string locName = LocationNameMapper.GetReadableName(kv.Value.targetLocationName);
+            bool inBedroom = mapReachCache is not null && IsScheduleStopInLockedBedroom(kv.Value, mapReachCache);
+            return $"{AdvisorRuleEngine.FormatTime(kv.Key)} {(inBedroom ? $"{locName}(卧室)" : locName)}";
+        }));
 
         return (areaL1, scheduleL2);
     }
 
-    private static string BuildUpcomingScheduleWindow(NPC npc, int currentTimeOfDay)
+    private static string BuildUpcomingScheduleWindow(
+        NPC npc,
+        int currentTimeOfDay,
+        Dictionary<string, IndoorBedroomReachability.PrecomputedMapReachability>? mapReachCache = null)
     {
         if (npc.Schedule is null || npc.Schedule.Count == 0)
             return "";
@@ -467,13 +483,21 @@ public sealed class GameStateReader
             .Where(kv => kv.Key >= currentTimeOfDay)
             .OrderBy(kv => kv.Key)
             .Take(2)
-            .Select(kv => $"{AdvisorRuleEngine.FormatTime(kv.Key)}去{LocationNameMapper.GetReadableName(kv.Value.targetLocationName)}")
+            .Select(kv =>
+            {
+                string locName = LocationNameMapper.GetReadableName(kv.Value.targetLocationName);
+                bool inBedroom = mapReachCache is not null && IsScheduleStopInLockedBedroom(kv.Value, mapReachCache);
+                return $"{AdvisorRuleEngine.FormatTime(kv.Key)}去{(inBedroom ? $"{locName}(卧室)" : locName)}";
+            })
             .ToList();
 
         return upcoming.Count > 0 ? string.Join(" -> ", upcoming) : "今日后续无移动";
     }
 
-    private static List<ScheduleStop> ExtractUpcomingScheduleStops(NPC npc, int currentTimeOfDay)
+    private static List<ScheduleStop> ExtractUpcomingScheduleStops(
+        NPC npc,
+        int currentTimeOfDay,
+        Dictionary<string, IndoorBedroomReachability.PrecomputedMapReachability>? mapReachCache = null)
     {
         if (npc.Schedule is null || npc.Schedule.Count == 0)
             return new List<ScheduleStop>();
@@ -481,11 +505,122 @@ public sealed class GameStateReader
         return npc.Schedule
             .Where(kv => kv.Key >= currentTimeOfDay && kv.Value is not null)
             .OrderBy(kv => kv.Key)
-            .Select(kv => new ScheduleStop(
-                kv.Key,
-                kv.Value.targetLocationName ?? "",
-                LocationNameMapper.GetReadableName(kv.Value.targetLocationName)))
+            .Select(kv =>
+            {
+                string targetLoc = kv.Value.targetLocationName ?? "";
+                bool inBedroom = mapReachCache is not null && IsScheduleStopInLockedBedroom(kv.Value, mapReachCache);
+                return new ScheduleStop(
+                    kv.Key,
+                    targetLoc,
+                    LocationNameMapper.GetReadableName(targetLoc),
+                    inBedroom);
+            })
             .ToList();
+    }
+
+    private static bool IsScheduleStopInLockedBedroom(
+        SchedulePathDescription stop,
+        Dictionary<string, IndoorBedroomReachability.PrecomputedMapReachability> cache)
+    {
+        if (stop is null || string.IsNullOrWhiteSpace(stop.targetLocationName))
+            return false;
+
+        if (stop.route is null || stop.route.Count == 0)
+            return false;
+
+        // Stack<Point> 枚举顺序为栈顶(起点)->栈底(终点)，Last() 即目标停留瓷砖
+        Point targetTile = stop.route.Last();
+        return IsTileInLockedBedroom(stop.targetLocationName, targetTile, cache);
+    }
+
+    private static bool IsTileInLockedBedroom(
+        string? locationInternalName,
+        Point tile,
+        Dictionary<string, IndoorBedroomReachability.PrecomputedMapReachability> cache)
+    {
+        if (string.IsNullOrWhiteSpace(locationInternalName))
+            return false;
+
+        try
+        {
+            if (!cache.TryGetValue(locationInternalName, out var reach))
+            {
+                reach = BuildMapReachability(locationInternalName);
+                cache[locationInternalName] = reach;
+            }
+            return reach.IsBehindLockedDoor(tile.X, tile.Y);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static IndoorBedroomReachability.PrecomputedMapReachability BuildMapReachability(string locationInternalName)
+    {
+        var empty = new IndoorBedroomReachability.PrecomputedMapReachability(new bool[0, 0], new bool[0, 0], Array.Empty<(int, int)>(), false);
+        var location = Game1.getLocationFromName(locationInternalName);
+        if (location?.Map is null || location.IsOutdoors)
+            return empty;
+
+        var backLayer = location.Map.GetLayer("Back");
+        var buildingsLayer = location.Map.GetLayer("Buildings");
+        if (backLayer is null || buildingsLayer is null)
+            return empty;
+
+        int w = backLayer.LayerWidth;
+        int h = backLayer.LayerHeight;
+        if (w <= 0 || h <= 0 || w > 120 || h > 120)
+            return empty;
+
+        var walkable = new bool[w, h];
+        var lockedDoors = new bool[w, h];
+        bool hasLockedDoors = false;
+
+        for (int x = 0; x < w; x++)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                string? action = location.doesTileHaveProperty(x, y, "Action", "Buildings");
+                var owners = IndoorBedroomReachability.ParseDoorOwnerNpcNames(action);
+                if (owners.Count > 0)
+                {
+                    walkable[x, y] = true;
+                    bool canOpen = owners.Any(name =>
+                        Game1.player.getFriendshipHeartLevelForNPC(name) >= 2 ||
+                        string.Equals(Game1.player.spouse, name, StringComparison.OrdinalIgnoreCase));
+                    if (!canOpen)
+                    {
+                        lockedDoors[x, y] = true;
+                        hasLockedDoors = true;
+                    }
+                    continue;
+                }
+
+                bool hasBack = backLayer.Tiles[x, y] is not null;
+                bool hasBuilding = buildingsLayer.Tiles[x, y] is not null;
+                bool isPassable = location.doesTileHaveProperty(x, y, "Passable", "Buildings") is not null;
+                walkable[x, y] = hasBack && (!hasBuilding || isPassable);
+            }
+        }
+
+        if (!hasLockedDoors)
+            return empty;
+
+        var entries = new List<(int X, int Y)>();
+        foreach (var warp in location.warps)
+        {
+            var dest = Game1.getLocationFromName(warp.TargetName);
+            if (dest is not null && dest.IsOutdoors)
+                entries.Add((warp.X, warp.Y));
+        }
+        if (entries.Count == 0)
+        {
+            foreach (var warp in location.warps)
+                entries.Add((warp.X, warp.Y));
+        }
+
+        return new IndoorBedroomReachability.PrecomputedMapReachability(walkable, lockedDoors, entries, true);
     }
 
     private static WorldUnlockFlags CaptureWorldUnlockFlags()
