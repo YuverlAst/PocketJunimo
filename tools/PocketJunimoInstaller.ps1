@@ -852,7 +852,13 @@ if ($CheckUpdate) {
 while ($true) {
     Write-Host ""
     if ($detectedGameDir) {
+        $installedVer = "未安装"
+        $mfPath = Join-Path $detectedGameDir "Mods\PocketJunimo\manifest.json"
+        if (Test-Path $mfPath) {
+            try { $installedVer = "v" + ((Get-Content $mfPath -Raw -Encoding UTF8 | ConvertFrom-Json).Version) } catch { $installedVer = "已安装" }
+        }
         Write-Host "  当前游戏目录：$detectedGameDir" -ForegroundColor DarkCyan
+        Write-Host "  当前本地版本：$installedVer" -ForegroundColor DarkCyan
     } else {
         Write-Host "  当前游戏目录：未自动找到（请选择 [2] 自定义安装）" -ForegroundColor Yellow
     }
