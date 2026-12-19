@@ -163,6 +163,14 @@ public sealed class PocketPhoneMenu : IClickableMenu
         base.update(time);
         if (_toastTicks > 0)
             _toastTicks--;
+
+        // 手柄右摇杆平滑滚动长内容（方便阅读展开后的 3/3 详情或参谋建议）
+        if (Game1.options.gamepadControls && _maxScroll > 0)
+        {
+            float ry = Game1.input.GetGamePadState().ThumbSticks.Right.Y;
+            if (Math.Abs(ry) > 0.25f)
+                _scrollOffset = Math.Clamp(_scrollOffset - (int)(ry * 10f), 0, _maxScroll);
+        }
     }
 
     private void ShowToast(string msg)
@@ -199,9 +207,29 @@ public sealed class PocketPhoneMenu : IClickableMenu
         Game1.playSound("shwip");
     }
 
+    private static bool IsGamepadButtonPressed(Buttons button)
+    {
+        if (!Game1.options.gamepadControls)
+            return false;
+        var pad = Game1.input.GetGamePadState();
+        return pad.IsConnected && pad.IsButtonDown(button);
+    }
+
     public override void receiveLeftClick(int x, int y, bool playSound = true)
     {
-        if (!this.isWithinBounds(x, y) || _closeBtnRect.Contains(x, y) || (!_homeBtnRect.IsEmpty && _homeBtnRect.Contains(x, y)))
+        // 星露谷在手柄模式下会把 A 键转成 receiveLeftClick(当前虚拟光标坐标)：
+        // 只要本次触发来自手柄 A，就直接展开/触发当前焦点卡片，绝不受残留虚拟光标位置干扰，也绝不会误关面板！
+        if (IsGamepadButtonPressed(Buttons.A))
+        {
+            if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
+                _selectedIndex >= 0 && _selectedIndex < _cards.Count)
+            {
+                _cards[_selectedIndex].PrimaryAction?.Invoke();
+            }
+            return;
+        }
+
+        if (_closeBtnRect.Contains(x, y) || (!_homeBtnRect.IsEmpty && _homeBtnRect.Contains(x, y)))
         {
             Game1.playSound("bigDeSelect");
             this.exitThisMenuNoSound();
@@ -225,22 +253,41 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 if (!card.SecondaryBounds.IsEmpty && card.SecondaryBounds.Contains(x, y))
                 {
                     _selectedIndex = i;
-                    card.SecondaryAction?.Invoke();
+                    if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64))
+                        card.SecondaryAction?.Invoke();
                     return;
                 }
 
                 if (card.Bounds.Contains(x, y))
                 {
                     _selectedIndex = i;
-                    card.PrimaryAction?.Invoke();
+                    if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64))
+                        card.PrimaryAction?.Invoke();
                     return;
                 }
             }
+        }
+
+        if (!this.isWithinBounds(x, y))
+        {
+            Game1.playSound("bigDeSelect");
+            this.exitThisMenuNoSound();
         }
     }
 
     public override void receiveRightClick(int x, int y, bool playSound = true)
     {
+        // 星露谷在手柄模式下会把 X 键转成 receiveRightClick：按 X 应触发当前卡片的次操作（追踪任务 / 关注 NPC）
+        if (IsGamepadButtonPressed(Buttons.X))
+        {
+            if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
+                _selectedIndex >= 0 && _selectedIndex < _cards.Count)
+            {
+                _cards[_selectedIndex].SecondaryAction?.Invoke();
+            }
+            return;
+        }
+
         Game1.playSound("bigDeSelect");
         this.exitThisMenuNoSound();
     }
