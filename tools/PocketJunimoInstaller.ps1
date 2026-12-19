@@ -694,11 +694,8 @@ while ($true) {
             if (-not $detectedGameDir) {
                 $detectedGameDir = Select-CustomGameDir
             }
-            if (Invoke-InstallMod -gameDir $detectedGameDir -keepExistingConfig $true) {
-                $cfgNow = Read-Host "  是否现在顺便配置 AI 参谋？(Y/N，默认 N，本地功能已可直接免费使用)"
-                if ($cfgNow -match "^[yY]") {
-                    Invoke-AiWizard $detectedGameDir
-                }
+            if ($detectedGameDir -and (Invoke-InstallMod -gameDir $detectedGameDir -keepExistingConfig $true)) {
+                Write-Info "本地功能已可直接免费使用；如需配置 AI 参谋或外观，在下方选 [3]/[4] 即可。"
             }
         }
         "2" {
@@ -708,9 +705,7 @@ while ($true) {
                 $keep = Read-Host "  如果已有旧配置，是否保留原 API Key 与关注人物？(Y/N，默认 Y)"
                 $keepBool = ($keep -notmatch "^[nN]")
                 if (Invoke-InstallMod -gameDir $detectedGameDir -keepExistingConfig $keepBool) {
-                    $cfgNow = Read-Host "  是否继续配置 AI 参谋或外观？(1=配AI / 2=改外观 / 回车跳过)"
-                    if ($cfgNow -eq "1") { Invoke-AiWizard $detectedGameDir }
-                    elseif ($cfgNow -eq "2") { Invoke-UiQuickConfig $detectedGameDir }
+                    Write-Info "安装完成；如需配置 AI 参谋或外观，在下方选 [3]/[4] 即可。"
                 }
             }
         }
