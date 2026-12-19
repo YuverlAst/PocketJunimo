@@ -8,6 +8,18 @@ namespace PocketJunimo.Core;
 public static class IndoorBedroomReachability
 {
     /// <summary>
+    /// 判断瓦片 Action 属性是否为室内门（包括无锁普通门 "Door" 与带好感门禁的 "Door Abigail"）。
+    /// </summary>
+    public static bool IsInteriorDoorAction(string? tileActionProperty)
+    {
+        if (string.IsNullOrWhiteSpace(tileActionProperty))
+            return false;
+
+        string[] parts = tileActionProperty.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 1 && parts[0].Equals("Door", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// 解析星露谷地图 Buildings 层瓦片的 Action 属性（如 "Door Abigail" 或 "Door Robin Demetrius"），
     /// 返回需要好感度的 NPC 内部名列表；如果不是带好感门禁的卧室门则返回空列表。
     /// </summary>

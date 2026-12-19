@@ -529,11 +529,13 @@ public sealed class GameStateReader
         if (stop is null || string.IsNullOrWhiteSpace(stop.targetLocationName))
             return false;
 
-        if (stop.route is null || stop.route.Count == 0)
+        // 优先使用星露谷 1.6 原生 targetTile 字段（即使 route 为空或跨图也能精准拿到终点瓷砖）
+        Point targetTile = stop.targetTile != Point.Zero
+            ? stop.targetTile
+            : (stop.route is { Count: > 0 } ? stop.route.Last() : Point.Zero);
+        if (targetTile == Point.Zero)
             return false;
 
-        // Stack<Point> 枚举顺序为栈顶(起点)->栈底(终点)，Last() 即目标停留瓷砖
-        Point targetTile = stop.route.Last();
         return IsTileInLockedBedroom(stop.targetLocationName, targetTile, cache);
     }
 
@@ -585,20 +587,24 @@ public sealed class GameStateReader
             for (int y = 0; y < h; y++)
             {
                 string? action = location.doesTileHaveProperty(x, y, "Action", "Buildings");
-                var owners = IndoorBedroomReachability.ParseDoorOwnerNpcNames(action);
-                if (owners.Count > 0)
+                if (IndoorBedroomReachability.IsInteriorDoorAction(action))
                 {
+                    // 无论是无锁普通门("Door"，如商店大厅通往客厅的门)还是卧室门("Door Abigail")，在开锁基线中都必须可通行！
                     walkable[x, y] = true;
-                    // 门洞上下 1 格若也有地板，确保联通不被门框瓦片阻断
                     if (y - 1 >= 0 && backLayer.Tiles[x, y - 1] is not null)
                         walkable[x, y - 1] = true;
-                    bool canOpen = owners.Any(name =>
-                        Game1.player.getFriendshipHeartLevelForNPC(name) >= 2 ||
-                        string.Equals(Game1.player.spouse, name, StringComparison.OrdinalIgnoreCase));
-                    if (!canOpen)
+
+                    var owners = IndoorBedroomReachability.ParseDoorOwnerNpcNames(action);
+                    if (owners.Count > 0)
                     {
-                        lockedDoors[x, y] = true;
-                        hasLockedDoors = true;
+                        bool canOpen = owners.Any(name =>
+                            Game1.player.getFriendshipHeartLevelForNPC(name) >= 2 ||
+                            string.Equals(Game1.player.spouse, name, StringComparison.OrdinalIgnoreCase));
+                        if (!canOpen)
+                        {
+                            lockedDoors[x, y] = true;
+                            hasLockedDoors = true;
+                        }
                     }
                     continue;
                 }
@@ -607,13 +613,15 @@ public sealed class GameStateReader
                 if (location.doors.ContainsKey(new Point(x, y)))
                 {
                     walkable[x, y] = true;
+                    if (y - 1 >= 0 && backLayer.Tiles[x, y - 1] is not null)
+                        walkable[x, y - 1] = true;
                     continue;
                 }
 
                 if (!walkable[x, y])
                 {
                     walkable[x, y] = backLayer.Tiles[x, y] is not null
-                        && location.isTilePassable(new xTile.Dimensions.Location(x, y), Game1.viewport);
+                        && location.isTilePassable(new Vector2(x, y));
                 }
             }
         }
@@ -674,9 +682,11 @@ public sealed class GameStateReader
         {
             foreach (var kv in npc.Schedule.OrderBy(k => k.Key))
             {
-                Point endTile = kv.Value.route is { Count: > 0 } ? kv.Value.route.Last() : Point.Zero;
+                Point endTile = kv.Value.targetTile != Point.Zero
+                    ? kv.Value.targetTile
+                    : (kv.Value.route is { Count: > 0 } ? kv.Value.route.Last() : Point.Zero);
                 bool stopLocked = IsScheduleStopInLockedBedroom(kv.Value, cache);
-                sb.AppendLine($"  {kv.Key} -> {kv.Value.targetLocationName} end=({endTile.X},{endTile.Y}) routeLen={kv.Value.route?.Count ?? 0} inLockedBedroom={stopLocked}");
+                sb.AppendLine($"  {kv.Key} -> {kv.Value.targetLocationName} target=({kv.Value.targetTile.X},{kv.Value.targetTile.Y}) end=({endTile.X},{endTile.Y}) inLockedBedroom={stopLocked}");
             }
         }
 

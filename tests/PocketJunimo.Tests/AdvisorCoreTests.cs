@@ -654,6 +654,10 @@ public sealed class AdvisorCoreTests
     {
         Assert.Equal(new[] { "Abigail" }, IndoorBedroomReachability.ParseDoorOwnerNpcNames("Door Abigail"));
         Assert.Equal(new[] { "Robin", "Demetrius" }, IndoorBedroomReachability.ParseDoorOwnerNpcNames("Door Robin Demetrius"));
+        Assert.True(IndoorBedroomReachability.IsInteriorDoorAction("Door"));
+        Assert.True(IndoorBedroomReachability.IsInteriorDoorAction("Door Abigail"));
+        Assert.False(IndoorBedroomReachability.IsInteriorDoorAction("Message \"Hello\""));
+        Assert.Empty(IndoorBedroomReachability.ParseDoorOwnerNpcNames("Door"));
         Assert.Empty(IndoorBedroomReachability.ParseDoorOwnerNpcNames("Message \"Hello\""));
 
         // 构造 7x5 简化杂货店：x=0..2 大厅(入口在 1,4)，x=3 为墙(仅 3,2 是卧室门)，x=4..6 为阿比盖尔卧室
