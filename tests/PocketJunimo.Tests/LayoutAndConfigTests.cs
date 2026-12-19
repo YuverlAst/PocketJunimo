@@ -218,4 +218,17 @@ public sealed class LayoutAndConfigTests
     {
         Assert.Null(PhoneTheme.GetPresetPalette("Custom"));
     }
+
+    [Fact]
+    public void ComputeFittedTextScale_ShrinksOversizedButtonLabelInsideBounds()
+    {
+        // 未超宽时保持原字号
+        Assert.Equal(0.84f, CardLayoutEngine.ComputeFittedTextScale(110f, 160, 0.84f, 12), precision: 3);
+
+        // 手柄长文案超出半宽按钮时自动收缩，收缩后绘制宽度严格 <= containerWidth - padding
+        float shrunk = CardLayoutEngine.ComputeFittedTextScale(190f, 152, 0.84f, 12);
+        Assert.True(shrunk < 0.84f);
+        float fittedWidth = 190f * (shrunk / 0.84f);
+        Assert.True(fittedWidth <= 152 - 12 + 0.01f);
+    }
 }

@@ -231,6 +231,17 @@ public static class CardLayoutEngine
         }
     }
 
+    /// <summary>
+    /// 计算单行按钮文字在给定按钮宽度内不越界的安全字号缩放（超出可用宽度时按比例收缩）。
+    /// </summary>
+    public static float ComputeFittedTextScale(float measuredWidth, int containerWidth, float baseScale, int horizontalPadding = 12)
+    {
+        float availW = Math.Max(20f, containerWidth - horizontalPadding);
+        if (measuredWidth <= availW || measuredWidth <= 0.01f)
+            return baseScale;
+        return Math.Max(0.45f, baseScale * (availW / measuredWidth));
+    }
+
     public static CardLayoutResult LayoutCard(
         CardSpec spec,
         int cardX,

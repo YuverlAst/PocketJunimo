@@ -468,8 +468,8 @@ public sealed class MorningBriefingMenu : IClickableMenu
             }
         }
 
-        // 6. 底部按钮文字
-        DrawButtonLabel(b, font, _openButton, Game1.options.gamepadControls ? "[A] 打开随身祝尼魔" : "打开随身祝尼魔", Color.White, m.BodyScale);
+        // 6. 底部按钮文字（手柄模式精简文案，且自动收缩字号确保绝不越出按钮框）
+        DrawButtonLabel(b, font, _openButton, Game1.options.gamepadControls ? "[A] 打开祝尼魔" : "打开随身祝尼魔", Color.White, m.BodyScale);
         DrawButtonLabel(b, font, _closeButton, Game1.options.gamepadControls ? "[B] 收起" : "收起 (ESC)", _theme.TextPrimary, m.BodyScale);
 
         b.End();
@@ -492,13 +492,17 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
     private static void DrawButtonLabel(SpriteBatch b, SpriteFont font, Rectangle rect, string label, Color color, float scale)
     {
-        var sz = TextWrapHelper.MeasureGameFont(font, label, scale);
+        var baseSz = TextWrapHelper.MeasureGameFont(font, label, scale);
+        float fittedScale = CardLayoutEngine.ComputeFittedTextScale(baseSz.Width, rect.Width, scale, horizontalPadding: 12);
+        var sz = Math.Abs(fittedScale - scale) < 0.001f
+            ? baseSz
+            : TextWrapHelper.MeasureGameFont(font, label, fittedScale);
         TextWrapHelper.DrawScaledText(
             b,
             font,
             label,
             new Vector2(rect.Center.X - sz.Width / 2f, rect.Center.Y - sz.Height / 2f),
             color,
-            scale);
+            fittedScale);
     }
 }
