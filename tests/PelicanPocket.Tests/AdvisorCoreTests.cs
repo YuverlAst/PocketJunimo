@@ -64,6 +64,33 @@ public sealed class AdvisorCoreTests
     }
 
     [Fact]
+    public void OrderMorningFocusNpcs_PrioritizesBirthdayThenGiftReadyThenRotatesByDay()
+    {
+        var penny = new NpcProfile { InternalName = "Penny", IsTracked = true, CanGiftToday = true };
+        var abigail = new NpcProfile
+        {
+            InternalName = "Abigail",
+            IsTracked = true,
+            CanGiftToday = true,
+            BackpackGifts = new List<GiftMatchItem> { new() { DisplayName = "紫水晶", IsLoved = true } }
+        };
+        var haley = new NpcProfile { InternalName = "Haley", IsTracked = true, IsBirthdayToday = true };
+
+        // 1. 寿星永远第一，其次是可送最爱礼物
+        var ordered = AdvisorRuleEngine.OrderMorningFocusNpcs(new[] { penny, abigail, haley }, dayOfMonth: 7, year: 1);
+        Assert.Equal("Haley", ordered[0].InternalName);
+        Assert.Equal("Abigail", ordered[1].InternalName);
+        Assert.Equal("Penny", ordered[2].InternalName);
+
+        // 2. 平等优先级下，不同日期会轮换展示不同关注人物
+        var n1 = new NpcProfile { InternalName = "Penny", IsTracked = true, CanGiftToday = false };
+        var n2 = new NpcProfile { InternalName = "Leah", IsTracked = true, CanGiftToday = false };
+        var day1 = AdvisorRuleEngine.OrderMorningFocusNpcs(new[] { n1, n2 }, dayOfMonth: 1, year: 1);
+        var day2 = AdvisorRuleEngine.OrderMorningFocusNpcs(new[] { n1, n2 }, dayOfMonth: 2, year: 1);
+        Assert.NotEqual(day1[0].InternalName, day2[0].InternalName);
+    }
+
+    [Fact]
     public void RuleEngine_Spring12_CalculatesAffordableStrawberriesInLevel3()
     {
         var repo = GuideRepository.LoadFromFile(GuideJsonPath);

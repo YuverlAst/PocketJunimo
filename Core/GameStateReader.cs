@@ -246,6 +246,12 @@ public sealed class GameStateReader
 
             bool isTracked = config.IsNpcTracked(npc.Name);
             int hearts = Game1.player.getFriendshipHeartLevelForNPC(npc.Name);
+            bool isBirthday = npc.isBirthday();
+            bool canGiftToday = true;
+            if (Game1.player.friendshipData.TryGetValue(npc.Name, out Friendship? fs) && fs is not null)
+            {
+                canGiftToday = fs.GiftsToday == 0 && (isBirthday || fs.GiftsThisWeek < 2);
+            }
             var (schedL1, schedL2) = BuildNpcScheduleInfo(npc);
 
             var profile = new NpcProfile
@@ -254,7 +260,8 @@ public sealed class GameStateReader
                 DisplayName = string.IsNullOrWhiteSpace(npc.displayName) ? npc.Name : npc.displayName,
                 IsTracked = isTracked,
                 FriendshipHearts = hearts,
-                IsBirthdayToday = npc.isBirthday(),
+                IsBirthdayToday = isBirthday,
+                CanGiftToday = canGiftToday,
                 CurrentLocationName = LocationNameMapper.GetReadableName(npc.currentLocation?.Name, npc.currentLocation),
                 ScheduleSummaryLevel1 = schedL1,
                 ScheduleDetailLevel2 = schedL2

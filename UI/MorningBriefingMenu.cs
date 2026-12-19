@@ -17,12 +17,15 @@ public sealed class MorningBriefingMenu : IClickableMenu
     private readonly DayContextSnapshot _dayCtx;
     private readonly IReadOnlyList<ProgressiveTip> _tips;
     private readonly IReadOnlyList<QuestAdvice> _quests;
-    private readonly IReadOnlyList<NpcProfile> _npcs;
+    private readonly List<NpcProfile> _focusNpcs;
     private readonly Action _openFullPhone;
     private readonly InputNavigationGuard _inputGuard = new();
 
     private Rectangle _openButton;
     private Rectangle _closeButton;
+    private Rectangle _npcLineBounds;
+    private int _focusNpcIndex;
+    private bool _npcLineHovered;
     private int _focusedButton;
     private int _lastMouseX = -1;
     private int _lastMouseY = -1;
@@ -41,9 +44,17 @@ public sealed class MorningBriefingMenu : IClickableMenu
         _dayCtx = dayCtx;
         _tips = tips;
         _quests = quests;
-        _npcs = npcs;
+        _focusNpcs = AdvisorRuleEngine.OrderMorningFocusNpcs(npcs, dayCtx.DayOfMonth, dayCtx.Year);
         _openFullPhone = openFullPhone;
         RecalculateLayout();
+    }
+
+    private void CycleFocusNpc(int delta)
+    {
+        if (_focusNpcs.Count <= 1)
+            return;
+        _focusNpcIndex = (_focusNpcIndex + delta + _focusNpcs.Count) % _focusNpcs.Count;
+        Game1.playSound("shiny4");
     }
 
     private void RecalculateLayout()
@@ -82,6 +93,12 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
     public override void receiveLeftClick(int x, int y, bool playSound = true)
     {
+        if (_focusNpcs.Count > 1 && !_npcLineBounds.IsEmpty && _npcLineBounds.Contains(x, y))
+        {
+            CycleFocusNpc(1);
+            return;
+        }
+
         if (_openButton.Contains(x, y))
         {
             Game1.playSound("smallSelect");
@@ -105,6 +122,8 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
     public override void performHoverAction(int x, int y)
     {
+        _npcLineHovered = _focusNpcs.Count > 1 && !_npcLineBounds.IsEmpty && _npcLineBounds.Contains(x, y);
+
         if (x == _lastMouseX && y == _lastMouseY)
             return;
         _lastMouseX = x;
@@ -122,6 +141,12 @@ public sealed class MorningBriefingMenu : IClickableMenu
     {
         switch (b)
         {
+            case Buttons.LeftShoulder:
+                CycleFocusNpc(-1);
+                break;
+            case Buttons.RightShoulder:
+                CycleFocusNpc(1);
+                break;
             case Buttons.DPadLeft:
             case Buttons.LeftThumbstickLeft:
                 if (_inputGuard.TryAcquireNavigation(Game1.ticks, Environment.TickCount64))
@@ -169,6 +194,17 @@ public sealed class MorningBriefingMenu : IClickableMenu
             _reloadTheme();
             RecalculateLayout();
             Game1.playSound("coin");
+            return;
+        }
+
+        if (key == Keys.Q)
+        {
+            CycleFocusNpc(-1);
+            return;
+        }
+        if (key == Keys.E)
+        {
+            CycleFocusNpc(1);
             return;
         }
 
@@ -240,10 +276,10 @@ public sealed class MorningBriefingMenu : IClickableMenu
             cursorOffset += questLines.Count * qLineH + 6;
         }
 
-        var focusNpc = _npcs.FirstOrDefault(n => n.IsBirthdayToday)
-            ?? _npcs.FirstOrDefault(n => n.IsTracked);
+        var focusNpc = _focusNpcs.Count > 0 ? _focusNpcs[_focusNpcIndex % _focusNpcs.Count] : null;
         List<string>? npcLines = null;
         int npcOffsetY = cursorOffset;
+        int npcBlockH = 0;
         if (focusNpc is not null)
         {
             string bdayTag = focusNpc.IsBirthdayToday ? "（今日生日）" : "";
@@ -251,10 +287,12 @@ public sealed class MorningBriefingMenu : IClickableMenu
             string giftText = bestGift is not null
                 ? $"可送：{bestGift.DisplayName}（{bestGift.SourceLabel}）"
                 : "暂无现成喜爱礼物";
-            string npcLine = $"关注 · {focusNpc.DisplayName}{bdayTag}：{focusNpc.CurrentLocationName} | {giftText}";
+            string countTag = _focusNpcs.Count > 1 ? $"({_focusNpcIndex + 1}/{_focusNpcs.Count})" : "";
+            string npcLine = $"关注{countTag} · {focusNpc.DisplayName}{bdayTag}：{focusNpc.CurrentLocationName} | {giftText}";
             npcLines = CardLayoutEngine.WrapText(npcLine, m.CaptionScale, innerW, Measure);
             int npcLineH = CardLayoutEngine.ComputeLineHeight(m.CaptionScale, 4, Measure);
-            cursorOffset += npcLines.Count * npcLineH + 8;
+            npcBlockH = npcLines.Count * npcLineH;
+            cursorOffset += npcBlockH + 8;
         }
 
         int desiredHeight = Math.Min(cursorOffset + 68, Game1.uiViewport.Height - 48);
@@ -317,16 +355,19 @@ public sealed class MorningBriefingMenu : IClickableMenu
             }
         }
 
-        // 5. 意向人物摘要
+        // 5. 意向人物摘要（支持点击或手柄 LB/RB 原地切换多位关注 NPC）
+        _npcLineBounds = Rectangle.Empty;
         if (npcLines is not null && outer.Y + npcOffsetY + 20 < _openButton.Y)
         {
             int npcY = outer.Y + npcOffsetY;
             int npcLineH = CardLayoutEngine.ComputeLineHeight(m.CaptionScale, 4, Measure);
+            _npcLineBounds = new Rectangle(contentX - 4, npcY - 2, innerW + 8, Math.Min(npcBlockH + 4, _openButton.Y - npcY));
+            Color npcColor = _npcLineHovered ? _theme.AccentBlue : _theme.TextMuted;
             foreach (string line in npcLines)
             {
                 if (npcY + npcLineH > _openButton.Y - 4)
                     break;
-                TextWrapHelper.DrawScaledText(b, font, line, new Vector2(contentX, npcY), _theme.TextMuted, m.CaptionScale);
+                TextWrapHelper.DrawScaledText(b, font, line, new Vector2(contentX, npcY), npcColor, m.CaptionScale);
                 npcY += npcLineH;
             }
         }

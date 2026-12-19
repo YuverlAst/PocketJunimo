@@ -96,6 +96,7 @@ public sealed class NpcProfile
     public bool IsTracked { get; set; }
     public int FriendshipHearts { get; set; }
     public bool IsBirthdayToday { get; set; }
+    public bool CanGiftToday { get; set; } = true;
     public string CurrentLocationName { get; set; } = "";
     public string ScheduleSummaryLevel1 { get; set; } = "";
     public string ScheduleDetailLevel2 { get; set; } = "";
@@ -103,4 +104,7 @@ public sealed class NpcProfile
     public List<GiftMatchItem> StorageGifts { get; set; } = new();
     public List<string> UnownedLovedGifts { get; set; } = new();
     public List<string> UnownedLikedGifts { get; set; } = new();
+
+    public bool HasOwnedLovedGift =>
+        BackpackGifts.Any(g => g.IsLoved) || StorageGifts.Any(g => g.IsLoved);
 }

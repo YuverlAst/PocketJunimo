@@ -100,6 +100,40 @@ public sealed class AdvisorRuleEngine
         return trackedNpcs.Any(n => n.IsBirthdayToday);
     }
 
+    /// <summary>
+    /// 为晨间简报筛选并智能排序关注 NPC：
+    /// 优先级：今日生日 > 今日可送礼且手头有最爱礼物 > 按游戏天数轮换，保证多位关注 NPC 都能被照顾到。
+    /// </summary>
+    public static List<NpcProfile> OrderMorningFocusNpcs(
+        IReadOnlyList<NpcProfile> allNpcs,
+        int dayOfMonth,
+        int year)
+    {
+        var candidates = allNpcs
+            .Where(n => n.IsTracked || n.IsBirthdayToday)
+            .ToList();
+
+        if (candidates.Count <= 1)
+            return candidates;
+
+        int daySeed = Math.Max(0, (year - 1) * 112 + (dayOfMonth - 1));
+        int count = candidates.Count;
+
+        return candidates
+            .Select((npc, idx) => new
+            {
+                Npc = npc,
+                BirthdayRank = npc.IsBirthdayToday ? 0 : 1,
+                GiftReadyRank = (npc.CanGiftToday && npc.HasOwnedLovedGift) ? 0 : 1,
+                RotationOrder = (idx + daySeed) % count
+            })
+            .OrderBy(x => x.BirthdayRank)
+            .ThenBy(x => x.GiftReadyRank)
+            .ThenBy(x => x.RotationOrder)
+            .Select(x => x.Npc)
+            .ToList();
+    }
+
     public ProgressiveTip BuildActivityRecommendation(DayContextSnapshot ctx)
     {
         string seasonLower = ctx.Season.Trim().ToLowerInvariant();
