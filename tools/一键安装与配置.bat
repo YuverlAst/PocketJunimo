@@ -1,13 +1,20 @@
 @echo off
-chcp 65001 >nul
-title 鹈鹕镇掌中宝 (PelicanPocket) 一键安装与配置向导
+setlocal
 set "SCRIPT_DIR=%~dp0"
 if exist "%SCRIPT_DIR%PelicanPocketInstaller.ps1" (
     powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%PelicanPocketInstaller.ps1"
+    set "EXIT_CODE=%ERRORLEVEL%"
 ) else if exist "%SCRIPT_DIR%tools\PelicanPocketInstaller.ps1" (
     powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%tools\PelicanPocketInstaller.ps1"
+    set "EXIT_CODE=%ERRORLEVEL%"
 ) else (
-    echo [错误] 未找到 PelicanPocketInstaller.ps1，请完整解压发布压缩包后再双击运行。
+    echo [ERROR] PelicanPocketInstaller.ps1 not found. Please extract the full zip archive first.
     pause
     exit /b 1
 )
+if not "%EXIT_CODE%"=="0" (
+    echo.
+    echo [ERROR] Installer exited with code %EXIT_CODE%.
+    pause
+)
+exit /b %EXIT_CODE%
