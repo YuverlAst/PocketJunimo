@@ -259,7 +259,8 @@ public sealed class GameStateReader
                     Quality = best.Quality,
                     IsInBackpack = best.IsInBackpack,
                     ContainerLabel = best.ContainerLabel,
-                    SourceChest = best.SourceChest
+                    SourceChest = best.SourceChest,
+                    SourceLocation = best.SourceLocation
                 };
             })
             .ToList();
@@ -783,6 +784,7 @@ public sealed class GameStateReader
                 Quality = rec.Quality,
                 CautionReason = caution,
                 SourceChestRef = rec.SourceChest,
+                SourceLocationRef = rec.SourceLocation,
                 SourceItemRef = rec.Item
             };
 

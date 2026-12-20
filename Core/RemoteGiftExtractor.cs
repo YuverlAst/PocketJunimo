@@ -10,25 +10,28 @@ namespace PocketJunimo.Core;
 public static class RemoteGiftExtractor
 {
     /// <summary>
-    /// 从仓库可送礼列表中挑选最适合一键提取的 1 件日常礼物：
-    /// 严禁选取任何标有惜售/冲突原因的物品；安全品按「最爱 > 喜欢」「铱>金>银>普通」排序。
+    /// 从仓库可送礼列表中挑选最适合一键提取的 1 件礼物：
+    /// 优先无冲突日常礼（最爱 > 喜欢，铱>金>银>普通）；若仓库仅有慎送品则兜底返回最佳慎送品供玩家自主决定（UI 会明确提醒）。
     /// </summary>
     public static GiftMatchItem? SelectBestExtractableGift(
         IReadOnlyList<GiftMatchItem> storageGifts,
-        out GiftMatchItem? blockedCautionedGift)
+        out GiftMatchItem? topCautionedGift)
     {
-        blockedCautionedGift = storageGifts
+        topCautionedGift = storageGifts
             .Where(g => g.IsCautioned)
             .OrderByDescending(g => g.IsLoved)
             .ThenByDescending(g => g.Quality)
+            .ThenBy(g => g.DisplayName, StringComparer.CurrentCulture)
             .FirstOrDefault();
 
-        return storageGifts
+        var safeBest = storageGifts
             .Where(g => !g.IsCautioned)
             .OrderByDescending(g => g.IsLoved)
             .ThenByDescending(g => g.Quality)
             .ThenBy(g => g.DisplayName, StringComparer.CurrentCulture)
             .FirstOrDefault();
+
+        return safeBest ?? topCautionedGift;
     }
 
     public static string FormatQualitySuffix(int quality) => quality switch
@@ -47,15 +50,26 @@ public static class RemoteGiftExtractor
             return false;
         }
 
-        if (gift.IsCautioned)
-        {
-            errorMessage = $"已拦截慎送品：{gift.DisplayName}（{gift.CautionReason}）";
-            return false;
-        }
-
         if (gift.SourceChestRef is null || gift.SourceItemRef is null)
         {
             errorMessage = "箱子引用已失效，请重新打开手机再试";
+            return false;
+        }
+
+        errorMessage = "";
+        return true;
+    }
+
+    /// <summary>
+    /// 判定多人联机下的提取权限（纯逻辑，支持单测）：
+    /// - 单机 / 联机房主：允许全图提取；
+    /// - 联机客机：仅允许提取当前所在地图的箱子，防止远端未同步地图卡死或丢物。
+    /// </summary>
+    public static bool CanExtractInMultiplayerMode(bool isMultiplayer, bool isMasterGame, bool isSameLocation, out string errorMessage)
+    {
+        if (isMultiplayer && !isMasterGame && !isSameLocation)
+        {
+            errorMessage = "联机客机仅支持提取同图箱子";
             return false;
         }
 
@@ -80,11 +94,34 @@ public static class RemoteGiftExtractor
             return;
         }
 
-        // 单机模式没有其他玩家，且打开手机菜单时远端地图暂停、不会轮询 NetMutex；直接同步原子提取即可
+        // 1. 单机模式：直接同步原子提取（无其他玩家，且菜单暂停时远端地图不轮询 NetMutex）
         if (!Game1.IsMultiplayer)
         {
             var (ok, msg) = ExecuteAtomicExtract(chest, sourceItem, gift);
             onCompleted(ok, msg);
+            return;
+        }
+
+        // 2. 多人联机房主（权威端）：确认没被客机开着后直接同步权威扣减，自动经 NetField 同步全员
+        if (Game1.IsMasterGame)
+        {
+            if (chest.mutex.IsLocked())
+            {
+                onCompleted(false, "箱子正被队友占用");
+                return;
+            }
+
+            var (ok, msg) = ExecuteAtomicExtract(chest, sourceItem, gift);
+            onCompleted(ok, msg);
+            return;
+        }
+
+        // 3. 多人联机客机：仅允许提取当前所在地图的箱子，通过 NetMutex 向房主申请锁后执行
+        bool isSameLoc = gift.SourceLocationRef is GameLocation srcLoc
+            && ReferenceEquals(srcLoc, Game1.currentLocation);
+        if (!CanExtractInMultiplayerMode(true, false, isSameLoc, out string mpErr))
+        {
+            onCompleted(false, mpErr);
             return;
         }
 
@@ -142,7 +179,8 @@ public static class RemoteGiftExtractor
                 TryFocusExtractedHotbarSlot(one.QualifiedItemId, gift.Quality);
 
             string qTag = FormatQualitySuffix(gift.Quality);
-            return (true, $"已取出 {gift.DisplayName}{qTag}x1");
+            string cautionNote = gift.IsCautioned ? $"({gift.CautionReason})" : "";
+            return (true, $"已取出 {gift.DisplayName}{qTag}x1{cautionNote}");
         }
         catch
         {

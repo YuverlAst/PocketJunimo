@@ -1008,18 +1008,19 @@ public sealed class PocketPhoneMenu : IClickableMenu
             // 可选全图一键提取推荐礼（默认关闭，仅当在设置中手动开启且展开 NPC 卡片时显示）
             if (_config.EnableRemoteGiftExtract && expanded && npc.StorageGifts.Count > 0)
             {
-                var bestExtract = RemoteGiftExtractor.SelectBestExtractableGift(npc.StorageGifts, out var blockedGift);
+                var bestExtract = RemoteGiftExtractor.SelectBestExtractableGift(npc.StorageGifts, out _);
                 if (bestExtract is not null)
                 {
                     bool extractSelected = _cards.Count == _selectedIndex;
                     string qTag = RemoteGiftExtractor.FormatQualitySuffix(bestExtract.Quality);
                     string actionHint = Game1.options.gamepadControls ? "[A] " : "> ";
-                    var extractSpec = new CardSpec
-                    {
-                        Title = $"{actionHint}取出推荐礼：{bestExtract.DisplayName}{qTag} ({bestExtract.SourceLabel})"
-                    };
+                    string titleText = bestExtract.IsCautioned
+                        ? $"{actionHint}取出慎送礼：{bestExtract.DisplayName}{qTag} ({bestExtract.CautionReason}·{bestExtract.SourceLabel})"
+                        : $"{actionHint}取出推荐礼：{bestExtract.DisplayName}{qTag} ({bestExtract.SourceLabel})";
+                    var extractSpec = new CardSpec { Title = titleText };
                     var extractLayout = CardLayoutEngine.LayoutCard(extractSpec, x, y, w, m, Measure);
-                    RenderCard(b, font, extractLayout, extractSelected, false, null, false, null, _theme.AccentGreen);
+                    Color accent = bestExtract.IsCautioned ? _theme.AccentGold : _theme.AccentGreen;
+                    RenderCard(b, font, extractLayout, extractSelected, false, null, false, null, accent);
 
                     var capturedGift = bestExtract;
                     _cards.Add(new InteractiveCard
@@ -1038,16 +1039,6 @@ public sealed class PocketPhoneMenu : IClickableMenu
                         }
                     });
                     y += extractLayout.CardBounds.Height + m.CardGap;
-                }
-                else if (blockedGift is not null)
-                {
-                    var blockedSpec = new CardSpec
-                    {
-                        Title = $"仓库仅有慎送品({blockedGift.DisplayName}·{blockedGift.CautionReason})，已拦截提取"
-                    };
-                    var blockedLayout = CardLayoutEngine.LayoutCard(blockedSpec, x, y, w, m, Measure);
-                    RenderCard(b, font, blockedLayout, false, false, null, false, null, _theme.TextMuted);
-                    y += blockedLayout.CardBounds.Height + m.CardGap;
                 }
             }
         }

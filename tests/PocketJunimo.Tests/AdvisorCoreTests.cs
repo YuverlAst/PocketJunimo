@@ -726,23 +726,31 @@ public sealed class AdvisorCoreTests
         Assert.NotNull(blocked);
         Assert.Equal("伐木秘事", blocked!.DisplayName);
 
-        // 2. 仓库全都是慎送品 -> 返回 null 并给出被拦截的慎送品说明
+        // 2. 仓库全都是慎送品 -> 兜底返回最佳慎送品（标注慎送原因供玩家自行决定）
         var onlyCautioned = new List<GiftMatchItem>
         {
             new() { DisplayName = "紫水晶", IsLoved = true, Quality = 0, CautionReason = "未捐博物馆", SourceLabel = "农舍箱子#2" },
             new() { DisplayName = "地晶", IsLoved = false, Quality = 0, CautionReason = "献祭缺", SourceLabel = "农舍箱子#2" }
         };
-        var none = RemoteGiftExtractor.SelectBestExtractableGift(onlyCautioned, out var blockedTop);
-        Assert.Null(none);
-        Assert.NotNull(blockedTop);
-        Assert.Equal("紫水晶", blockedTop!.DisplayName);
-        Assert.Equal("未捐博物馆", blockedTop.CautionReason);
+        var fallback = RemoteGiftExtractor.SelectBestExtractableGift(onlyCautioned, out var cautionedTop);
+        Assert.NotNull(fallback);
+        Assert.True(fallback!.IsCautioned);
+        Assert.Equal("紫水晶", fallback.DisplayName);
+        Assert.Equal("未捐博物馆", fallback.CautionReason);
+        Assert.Equal("紫水晶", cautionedTop!.DisplayName);
 
-        // 3. 前置硬校验必须拦截慎送品与空引用
-        Assert.False(RemoteGiftExtractor.ValidateExtractPreconditions(onlyCautioned[0], out string err1));
-        Assert.Contains("已拦截慎送品", err1);
+        // 3. 慎送品不再被前置硬拦截（仅拦截空引用）；联机客机跨图必须被拦截
+        onlyCautioned[0].SourceChestRef = new object();
+        onlyCautioned[0].SourceItemRef = new object();
+        Assert.True(RemoteGiftExtractor.ValidateExtractPreconditions(onlyCautioned[0], out _));
         Assert.False(RemoteGiftExtractor.ValidateExtractPreconditions(picked, out string err2));
         Assert.Contains("引用已失效", err2);
+
+        Assert.True(RemoteGiftExtractor.CanExtractInMultiplayerMode(isMultiplayer: false, isMasterGame: true, isSameLocation: false, out _));
+        Assert.True(RemoteGiftExtractor.CanExtractInMultiplayerMode(isMultiplayer: true, isMasterGame: true, isSameLocation: false, out _));
+        Assert.True(RemoteGiftExtractor.CanExtractInMultiplayerMode(isMultiplayer: true, isMasterGame: false, isSameLocation: true, out _));
+        Assert.False(RemoteGiftExtractor.CanExtractInMultiplayerMode(isMultiplayer: true, isMasterGame: false, isSameLocation: false, out string mpErr));
+        Assert.Contains("联机客机", mpErr);
     }
 
     [Fact]

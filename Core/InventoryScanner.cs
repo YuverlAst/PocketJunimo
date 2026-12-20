@@ -15,6 +15,7 @@ public sealed class OwnedItemRecord
     public bool IsInBackpack { get; init; }
     public string ContainerLabel { get; init; } = "";
     public Chest? SourceChest { get; init; }
+    public GameLocation? SourceLocation { get; init; }
 }
 
 /// <summary>
@@ -53,11 +54,11 @@ public static class InventoryScanner
 
             if (location is FarmHouse house && house.fridge.Value is not null)
             {
-                CollectChestItems(results, house.fridge.Value, "农舍冰箱");
+                CollectChestItems(results, house.fridge.Value, "农舍冰箱", location);
             }
             else if (location is IslandFarmHouse islandHouse && islandHouse.fridge.Value is not null)
             {
-                CollectChestItems(results, islandHouse.fridge.Value, "姜岛冰箱");
+                CollectChestItems(results, islandHouse.fridge.Value, "姜岛冰箱", location);
             }
 
             int chestIndex = 0;
@@ -69,7 +70,7 @@ public static class InventoryScanner
                     string chestLabel = chestIndex == 1
                         ? $"{locLabel}箱子"
                         : $"{locLabel}箱子#{chestIndex}";
-                    CollectChestItems(results, chest, chestLabel);
+                    CollectChestItems(results, chest, chestLabel, location);
                 }
             }
 
@@ -79,7 +80,7 @@ public static class InventoryScanner
         return results;
     }
 
-    private static void CollectChestItems(List<OwnedItemRecord> results, Chest chest, string containerLabel)
+    private static void CollectChestItems(List<OwnedItemRecord> results, Chest chest, string containerLabel, GameLocation location)
     {
         foreach (Item? item in chest.GetItemsForPlayer(Game1.player.UniqueMultiplayerID))
         {
@@ -96,7 +97,8 @@ public static class InventoryScanner
                 Quality = item is StardewValley.Object obj ? obj.Quality : 0,
                 IsInBackpack = false,
                 ContainerLabel = containerLabel,
-                SourceChest = chest
+                SourceChest = chest,
+                SourceLocation = location
             });
         }
     }

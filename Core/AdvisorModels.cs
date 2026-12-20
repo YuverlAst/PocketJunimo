@@ -95,8 +95,9 @@ public sealed class GiftMatchItem
     public int Quality { get; set; }
     /// <summary>惜售/冲突提醒（如：献祭缺 / 未捐博物馆 / 技能书 / 任务用 / 稀有贵重 / 贵重独苗）。为空表示可放心日常送。</summary>
     public string CautionReason { get; set; } = "";
-    /// <summary>仅用于当次界面快照内一键提取的源箱子与源物品引用（不参与序列化）。</summary>
+    /// <summary>仅用于当次界面快照内一键提取的源箱子、源位置与源物品引用（不参与序列化）。</summary>
     public object? SourceChestRef { get; set; }
+    public object? SourceLocationRef { get; set; }
     public object? SourceItemRef { get; set; }
 
     public bool IsCautioned => !string.IsNullOrEmpty(CautionReason);
