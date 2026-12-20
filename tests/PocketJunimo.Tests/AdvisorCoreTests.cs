@@ -823,6 +823,7 @@ public sealed class AdvisorCoreTests
         Assert.Contains("[当前不可见(需≥2心且10:00开门)，最早12:00去煤矿森林可遇，此前切勿安排]", prompt);
         Assert.DoesNotContain("现于莉亚小屋", prompt);
         Assert.Contains("每步必须以具体游戏参考时间开头", prompt);
+        Assert.Contains("拿礼因果闭环", prompt);
         Assert.Contains("严禁安排去标有[当前不可见]或[今日全程不可见]的 NPC", prompt);
     }
 

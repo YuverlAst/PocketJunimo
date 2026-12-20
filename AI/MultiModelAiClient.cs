@@ -163,7 +163,7 @@ public sealed class MultiModelAiClient : IDisposable
         {
             ["model"] = endpoint.Model,
             ["max_tokens"] = maxTokens,
-            ["temperature"] = 0.4,
+            ["temperature"] = 0.2,
             ["messages"] = new object[]
             {
                 new { role = "system", content = systemPrompt },
@@ -211,7 +211,7 @@ public sealed class MultiModelAiClient : IDisposable
             generationConfig = new
             {
                 maxOutputTokens = maxTokens,
-                temperature = 0.4
+                temperature = 0.2
             }
         };
 
@@ -235,6 +235,7 @@ public sealed class MultiModelAiClient : IDisposable
         {
             model = endpoint.Model,
             max_tokens = maxTokens,
+            temperature = 0.2,
             system = systemPrompt,
             messages = new[]
             {

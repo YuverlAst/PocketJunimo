@@ -17,7 +17,7 @@ public static class PromptContextBuilder
         "1) 服从【今日主轴】，建议一致不矛盾；" +
         "2) 兼顾长远性价比：每人每周送礼2次(周日重置，生日可额外+1且8倍好感)，绝不把标有献祭缺/未捐博物馆/技能书/任务用/稀有贵重/贵重独苗的物品当普通日常礼送掉；" +
         "3) 只答【本次聚焦】维度，不塞无关套话；" +
-        "4) 输出 2~3 条极简中文短句，总字数 ≤170 字，条间单换行，禁空行/Markdown/剧透。";
+        "4) 输出 2~4 条极简中文短句，总字数 ≤180 字，条间单换行，禁空行/Markdown/剧透。";
 
     public static string BuildUserPrompt(
         AiPromptPreset preset,
@@ -45,7 +45,7 @@ public static class PromptContextBuilder
             AppendSpecialDayFlags(sb, ctx);
             AppendFocusNpcs(sb, ctx, trackedNpcs, includeSchedule: true);
             AppendTopQuests(sb, quests, maxCount: 2);
-            sb.AppendLine("【本次聚焦：今日顺路动线】请输出 2~3 步，每步必须以具体游戏参考时间开头（如 09:10 / 09:40 / 10:20），围绕今日主轴避免空跑折返。硬规矩：严禁安排去标有[当前不可见]或[今日全程不可见]的 NPC（必须等其标注的最早可遇时间再顺路，此前切勿安排，或直接跳过）；周初不顺路或无合适日常礼可跳过，周五/周六优先补满；用无冲突日常礼串送同方向 NPC 并避开慎送品。只讲时间、路线与拿礼。");
+            sb.AppendLine("【本次聚焦：今日顺路动线】请输出 2~4 步，每步必须以具体游戏参考时间开头（如 08:00 / 09:40），围绕今日主轴避免空跑折返。硬规矩：1) 拿礼因果闭环：只有后续步骤明确安排了去见某人送礼，第一步才提从哪个箱子带他的礼物，且送礼步必须写清「时间+地点+送谁什么」；若决定不送礼严禁提前叫玩家多带礼物占背包；2) 严禁安排去标有[当前不可见]或[今日全程不可见]的 NPC（必须等其标注的最早可遇时间，此前切勿安排或跳过）；3) 周初不顺路可跳过，周五/周六优先补满，用无冲突日常礼串送同方向 NPC 并避开慎送品。");
         }
         else if (preset == AiPromptPreset.PriorityAndBundle)
         {
