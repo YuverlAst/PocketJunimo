@@ -754,6 +754,19 @@ public sealed class AdvisorCoreTests
     }
 
     [Fact]
+    public void TravelTimeEstimator_HandlesSveCustomLocationsWithoutTreatingThemAsTown()
+    {
+        // SVE 蓝月葡萄园应归类到煤矿森林方向，而非镇广场
+        Assert.Equal(TravelTimeEstimator.Hub.Forest, TravelTimeEstimator.MapToHub("Custom_BlueMoonVineyard"));
+        Assert.Equal(30, TravelTimeEstimator.EstimateMinutes("Town", "Custom_BlueMoonVineyard", hasHorse: false));
+
+        // SVE 未知远郊图（如猩红荒地/高地）归 CustomRemote，绝不误判为镇广场 10 分钟
+        Assert.Equal(TravelTimeEstimator.Hub.CustomRemote, TravelTimeEstimator.MapToHub("Custom_CrimsonBadlands"));
+        Assert.Equal(50, TravelTimeEstimator.EstimateMinutes("Town", "Custom_CrimsonBadlands", hasHorse: false));
+        Assert.Equal(10, TravelTimeEstimator.EstimateMinutes("Custom_CrimsonBadlands", "Custom_CrimsonBadlands", hasHorse: false));
+    }
+
+    [Fact]
     public void AdvisorSessionCache_PersistsWithinSameDayAndClearsOnNextDay()
     {
         var cache = new AdvisorSessionCache();

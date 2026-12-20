@@ -72,9 +72,27 @@ public static class LocationNameMapper
                 return "畜棚";
         }
 
+        if (location is null && !string.IsNullOrWhiteSpace(internalName))
+        {
+            try
+            {
+                location = Game1.getLocationFromName(internalName);
+            }
+            catch
+            {
+                location = null;
+            }
+        }
+
         if (location is not null && !string.IsNullOrWhiteSpace(location.DisplayName))
             return location.DisplayName;
 
-        return string.IsNullOrWhiteSpace(internalName) ? "未知地点" : internalName;
+        if (string.IsNullOrWhiteSpace(internalName))
+            return "未知地点";
+
+        // 兜底清洗 Mod 自定义内部名（如 Custom_BlueMoonVineyard -> BlueMoonVineyard），避免直接露出一长串前缀
+        return internalName.StartsWith("Custom_", StringComparison.OrdinalIgnoreCase)
+            ? internalName.Substring("Custom_".Length)
+            : internalName;
     }
 }

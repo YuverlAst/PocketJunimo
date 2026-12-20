@@ -15,7 +15,8 @@ public static class TravelTimeEstimator
         Beach,
         Woods,
         Railroad,
-        Desert
+        Desert,
+        CustomRemote
     }
 
     private static readonly Dictionary<(Hub, Hub), int> DirectMinutes = new()
@@ -70,6 +71,20 @@ public static class TravelTimeEstimator
             loc.StartsWith("Barn", StringComparison.OrdinalIgnoreCase))
             return Hub.Farm;
 
+        // 兼容 SVE 等大型扩展 Mod 的自定义地图：核心生活区归入对应枢纽，未知远郊图不再误算为“镇广场10分钟”
+        if (loc.StartsWith("Custom_", StringComparison.OrdinalIgnoreCase))
+        {
+            string lowerCustom = loc.ToLowerInvariant();
+            if (lowerCustom.Contains("bluemoon") || lowerCustom.Contains("forestwest") ||
+                lowerCustom.Contains("andy") || lowerCustom.Contains("aurora") || lowerCustom.Contains("fairhaven"))
+                return Hub.Forest;
+            if (lowerCustom.Contains("jenkins") || lowerCustom.Contains("shearwater") || lowerCustom.Contains("towneast"))
+                return Hub.Town;
+            if (lowerCustom.Contains("adventurersummit") || lowerCustom.Contains("guild"))
+                return Hub.Mountain;
+            return Hub.CustomRemote;
+        }
+
         return loc.ToLowerInvariant() switch
         {
             "farm" or "farmhouse" or "farmcave" or "greenhouse" or "busstop" or "backwoods" => Hub.Farm,
@@ -87,12 +102,17 @@ public static class TravelTimeEstimator
     {
         Hub a = MapToHub(fromInternal);
         Hub b = MapToHub(toInternal);
-        if (a == b)
+        if (a == b && a != Hub.CustomRemote)
+            return 10;
+        if (a == Hub.CustomRemote && b == Hub.CustomRemote &&
+            string.Equals(fromInternal?.Trim(), toInternal?.Trim(), StringComparison.OrdinalIgnoreCase))
             return 10;
 
-        int raw = DirectMinutes.TryGetValue((a, b), out int m1)
-            ? m1
-            : (DirectMinutes.TryGetValue((b, a), out int m2) ? m2 : 40);
+        int raw = (a == Hub.CustomRemote || b == Hub.CustomRemote)
+            ? 50
+            : (DirectMinutes.TryGetValue((a, b), out int m1)
+                ? m1
+                : (DirectMinutes.TryGetValue((b, a), out int m2) ? m2 : 40));
 
         if (!hasHorse)
             return raw;
