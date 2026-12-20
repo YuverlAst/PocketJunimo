@@ -91,8 +91,13 @@ public sealed class GiftMatchItem
     public bool IsLoved { get; set; }
     public string SourceLabel { get; set; } = "";
     public int Count { get; set; }
+    /// <summary>物品星级品质（0=普通，1=银星，2=金星，4=铱星）。</summary>
+    public int Quality { get; set; }
     /// <summary>惜售/冲突提醒（如：献祭缺 / 未捐博物馆 / 技能书 / 任务用 / 稀有贵重 / 贵重独苗）。为空表示可放心日常送。</summary>
     public string CautionReason { get; set; } = "";
+    /// <summary>仅用于当次界面快照内一键提取的源箱子与源物品引用（不参与序列化）。</summary>
+    public object? SourceChestRef { get; set; }
+    public object? SourceItemRef { get; set; }
 
     public bool IsCautioned => !string.IsNullOrEmpty(CautionReason);
 }

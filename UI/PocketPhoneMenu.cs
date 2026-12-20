@@ -999,6 +999,52 @@ public sealed class PocketPhoneMenu : IClickableMenu
             });
 
             y += layout.CardBounds.Height + m.CardGap;
+
+            // 可选全图一键提取推荐礼（默认关闭，仅当在设置中手动开启且展开 NPC 卡片时显示）
+            if (_config.EnableRemoteGiftExtract && expanded && npc.StorageGifts.Count > 0)
+            {
+                var bestExtract = RemoteGiftExtractor.SelectBestExtractableGift(npc.StorageGifts, out var blockedGift);
+                if (bestExtract is not null)
+                {
+                    bool extractSelected = _cards.Count == _selectedIndex;
+                    string qTag = RemoteGiftExtractor.FormatQualitySuffix(bestExtract.Quality);
+                    string actionHint = Game1.options.gamepadControls ? "[A] " : "> ";
+                    var extractSpec = new CardSpec
+                    {
+                        Title = $"{actionHint}取出推荐礼：{bestExtract.DisplayName}{qTag} ({bestExtract.SourceLabel})"
+                    };
+                    var extractLayout = CardLayoutEngine.LayoutCard(extractSpec, x, y, w, m, Measure);
+                    RenderCard(b, font, extractLayout, extractSelected, false, null, false, null, _theme.AccentGreen);
+
+                    var capturedGift = bestExtract;
+                    _cards.Add(new InteractiveCard
+                    {
+                        Id = $"extract:{internalName}",
+                        Bounds = TextWrapHelper.ToXnaRect(extractLayout.CardBounds),
+                        PrimaryAction = () =>
+                        {
+                            RemoteGiftExtractor.TryExtractOneToInventory(capturedGift, (ok, msg) =>
+                            {
+                                Game1.playSound(ok ? "coin" : "cancel");
+                                ShowToast(msg);
+                                if (ok)
+                                    RefreshLiveState();
+                            });
+                        }
+                    });
+                    y += extractLayout.CardBounds.Height + m.CardGap;
+                }
+                else if (blockedGift is not null)
+                {
+                    var blockedSpec = new CardSpec
+                    {
+                        Title = $"仓库仅有慎送品({blockedGift.DisplayName}·{blockedGift.CautionReason})，已拦截提取"
+                    };
+                    var blockedLayout = CardLayoutEngine.LayoutCard(blockedSpec, x, y, w, m, Measure);
+                    RenderCard(b, font, blockedLayout, false, false, null, false, null, _theme.TextMuted);
+                    y += blockedLayout.CardBounds.Height + m.CardGap;
+                }
+            }
         }
 
         return y;

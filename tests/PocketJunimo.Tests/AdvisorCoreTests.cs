@@ -708,6 +708,44 @@ public sealed class AdvisorCoreTests
     }
 
     [Fact]
+    public void RemoteGiftExtractor_PicksHighestQualitySafeGiftAndBlocksCautionedItems()
+    {
+        // 1. 有慎送最爱 + 安全最爱（多星级）+ 安全喜欢 -> 严禁取慎送，优先取最高星级安全最爱
+        var storage = new List<GiftMatchItem>
+        {
+            new() { DisplayName = "伐木秘事", IsLoved = true, Quality = 0, CautionReason = "技能书", SourceLabel = "农舍箱子" },
+            new() { DisplayName = "向日葵", IsLoved = true, Quality = 0, CautionReason = "", SourceLabel = "农舍箱子" },
+            new() { DisplayName = "向日葵", IsLoved = true, Quality = 2, CautionReason = "", SourceLabel = "农舍箱子#2" },
+            new() { DisplayName = "黄水仙", IsLoved = false, Quality = 4, CautionReason = "", SourceLabel = "农舍箱子" }
+        };
+        var picked = RemoteGiftExtractor.SelectBestExtractableGift(storage, out var blocked);
+        Assert.NotNull(picked);
+        Assert.Equal("向日葵", picked!.DisplayName);
+        Assert.Equal(2, picked.Quality);
+        Assert.Equal("[金]", RemoteGiftExtractor.FormatQualitySuffix(picked.Quality));
+        Assert.NotNull(blocked);
+        Assert.Equal("伐木秘事", blocked!.DisplayName);
+
+        // 2. 仓库全都是慎送品 -> 返回 null 并给出被拦截的慎送品说明
+        var onlyCautioned = new List<GiftMatchItem>
+        {
+            new() { DisplayName = "紫水晶", IsLoved = true, Quality = 0, CautionReason = "未捐博物馆", SourceLabel = "农舍箱子#2" },
+            new() { DisplayName = "地晶", IsLoved = false, Quality = 0, CautionReason = "献祭缺", SourceLabel = "农舍箱子#2" }
+        };
+        var none = RemoteGiftExtractor.SelectBestExtractableGift(onlyCautioned, out var blockedTop);
+        Assert.Null(none);
+        Assert.NotNull(blockedTop);
+        Assert.Equal("紫水晶", blockedTop!.DisplayName);
+        Assert.Equal("未捐博物馆", blockedTop.CautionReason);
+
+        // 3. 前置硬校验必须拦截慎送品与空引用
+        Assert.False(RemoteGiftExtractor.ValidateExtractPreconditions(onlyCautioned[0], out string err1));
+        Assert.Contains("已拦截慎送品", err1);
+        Assert.False(RemoteGiftExtractor.ValidateExtractPreconditions(picked, out string err2));
+        Assert.Contains("引用已失效", err2);
+    }
+
+    [Fact]
     public void AdvisorSessionCache_PersistsWithinSameDayAndClearsOnNextDay()
     {
         var cache = new AdvisorSessionCache();

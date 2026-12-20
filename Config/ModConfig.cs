@@ -23,6 +23,9 @@ public sealed class ModConfig : IAiSettings
     /// <summary>是否在屏幕角落显示一个极简像素小手机图标（方便键鼠点击，可关闭）。</summary>
     public bool ShowCornerBadge { get; set; } = true;
 
+    /// <summary>是否允许在「人物」页从全图箱子/冰箱一键提取 1 个推荐礼物到背包（默认关闭，开启后生效，自动避开慎送品）。</summary>
+    public bool EnableRemoteGiftExtract { get; set; } = false;
+
     /// <summary>每天醒来时的晨间推送策略：Always / SpecialDaysOnly / Disabled。</summary>
     public string MorningPopupMode { get; set; } = nameof(Config.MorningPopupMode.Always);
 

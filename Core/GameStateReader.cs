@@ -243,18 +243,24 @@ public sealed class GameStateReader
     {
         var profiles = new List<NpcProfile>();
 
-        // 预先按物品去重，避免同一个堆叠物品对每个 NPC 重复算多次
+        // 预先按物品去重，避免同一个堆叠物品对每个 NPC 重复算多次；同箱多星级时优先保留最高星级引用（送礼加成最高）
         var groupedOwned = ownedItems
             .GroupBy(r => (r.QualifiedItemId, r.IsInBackpack, r.ContainerLabel))
-            .Select(g => new OwnedItemRecord
+            .Select(g =>
             {
-                Item = g.First().Item,
-                BareItemId = g.First().BareItemId,
-                QualifiedItemId = g.First().QualifiedItemId,
-                DisplayName = g.First().DisplayName,
-                Stack = g.Sum(x => x.Stack),
-                IsInBackpack = g.First().IsInBackpack,
-                ContainerLabel = g.First().ContainerLabel
+                var best = g.OrderByDescending(x => x.Quality).First();
+                return new OwnedItemRecord
+                {
+                    Item = best.Item,
+                    BareItemId = best.BareItemId,
+                    QualifiedItemId = best.QualifiedItemId,
+                    DisplayName = best.DisplayName,
+                    Stack = g.Sum(x => x.Stack),
+                    Quality = best.Quality,
+                    IsInBackpack = best.IsInBackpack,
+                    ContainerLabel = best.ContainerLabel,
+                    SourceChest = best.SourceChest
+                };
             })
             .ToList();
 
@@ -774,7 +780,10 @@ public sealed class GameStateReader
                 IsLoved = taste == NPC.gift_taste_love,
                 SourceLabel = rec.ContainerLabel,
                 Count = rec.Stack,
-                CautionReason = caution
+                Quality = rec.Quality,
+                CautionReason = caution,
+                SourceChestRef = rec.SourceChest,
+                SourceItemRef = rec.Item
             };
 
             if (rec.IsInBackpack)
@@ -783,10 +792,11 @@ public sealed class GameStateReader
                 profile.StorageGifts.Add(match);
         }
 
-        // 无冲突日常礼物优先，再按最爱与名称排序，防止技能书/献祭物排在最前面误导玩家
+        // 无冲突日常礼物优先，再按最爱、星级品质与名称排序，防止技能书/献祭物排在最前面误导玩家
         profile.BackpackGifts = profile.BackpackGifts
             .OrderBy(g => g.IsCautioned)
             .ThenByDescending(g => g.IsLoved)
+            .ThenByDescending(g => g.Quality)
             .ThenBy(g => g.DisplayName, StringComparer.CurrentCulture)
             .Take(8)
             .ToList();
@@ -794,6 +804,7 @@ public sealed class GameStateReader
         profile.StorageGifts = profile.StorageGifts
             .OrderBy(g => g.IsCautioned)
             .ThenByDescending(g => g.IsLoved)
+            .ThenByDescending(g => g.Quality)
             .ThenBy(g => g.DisplayName, StringComparer.CurrentCulture)
             .Take(10)
             .ToList();

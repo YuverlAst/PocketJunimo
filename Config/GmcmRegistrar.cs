@@ -53,6 +53,14 @@ public static class GmcmRegistrar
             tooltip: () => "在屏幕左下角显示极小像素手机图标（键鼠可直接点击打开；纯手柄玩家可按需关闭）。"
         );
 
+        gmcm.AddBoolOption(
+            mod: manifest,
+            getValue: () => getConfig().EnableRemoteGiftExtract,
+            setValue: val => getConfig().EnableRemoteGiftExtract = val,
+            name: () => "允许全图一键提取礼物（默认关闭）",
+            tooltip: () => "开启后，在「人物」页展开 NPC 卡片可直接从全图箱子/冰箱取出 1 个推荐日常礼到背包（自动优先高星级并拦截献祭/博物馆/技能书等慎送品）。"
+        );
+
         gmcm.AddTextOption(
             mod: manifest,
             getValue: () => getConfig().MorningPopupMode,

@@ -11,8 +11,10 @@ public sealed class OwnedItemRecord
     public string QualifiedItemId { get; init; } = "";
     public string DisplayName { get; init; } = "";
     public int Stack { get; init; }
+    public int Quality { get; init; }
     public bool IsInBackpack { get; init; }
     public string ContainerLabel { get; init; } = "";
+    public Chest? SourceChest { get; init; }
 }
 
 /// <summary>
@@ -37,8 +39,10 @@ public static class InventoryScanner
                 QualifiedItemId = item.QualifiedItemId,
                 DisplayName = item.DisplayName,
                 Stack = item.Stack,
+                Quality = item is StardewValley.Object obj ? obj.Quality : 0,
                 IsInBackpack = true,
-                ContainerLabel = "背包"
+                ContainerLabel = "背包",
+                SourceChest = null
             });
         }
 
@@ -89,8 +93,10 @@ public static class InventoryScanner
                 QualifiedItemId = item.QualifiedItemId,
                 DisplayName = item.DisplayName,
                 Stack = item.Stack,
+                Quality = item is StardewValley.Object obj ? obj.Quality : 0,
                 IsInBackpack = false,
-                ContainerLabel = containerLabel
+                ContainerLabel = containerLabel,
+                SourceChest = chest
             });
         }
     }
