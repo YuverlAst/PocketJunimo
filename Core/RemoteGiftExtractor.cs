@@ -76,70 +76,78 @@ public static class RemoteGiftExtractor
 
         if (gift.SourceChestRef is not Chest chest || gift.SourceItemRef is not Item sourceItem)
         {
-            onCompleted(false, "箱子引用已失效，请重新打开手机再试");
+            onCompleted(false, "箱子引用已失效，请重试");
+            return;
+        }
+
+        // 单机模式没有其他玩家，且打开手机菜单时远端地图暂停、不会轮询 NetMutex；直接同步原子提取即可
+        if (!Game1.IsMultiplayer)
+        {
+            var (ok, msg) = ExecuteAtomicExtract(chest, sourceItem, gift);
+            onCompleted(ok, msg);
             return;
         }
 
         if (chest.mutex.IsLocked())
         {
-            onCompleted(false, "该箱子正被其他玩家使用，请稍后再试");
+            onCompleted(false, "箱子正被队友占用");
             return;
         }
 
         chest.mutex.RequestLock(
             acquired: () =>
             {
-                bool succeeded = false;
-                string message = "";
+                (bool ok, string msg) res;
                 try
                 {
-                    var items = chest.GetItemsForPlayer(Game1.player.UniqueMultiplayerID);
-                    int idx = items.IndexOf(sourceItem);
-                    if (idx < 0 || sourceItem.Stack <= 0)
-                    {
-                        message = $"「{gift.SourceLabel}」中的 {gift.DisplayName} 已被取走";
-                        return;
-                    }
-
-                    bool wasEmptyHanded = Game1.player.CurrentItem is null;
-                    Item one = sourceItem.getOne();
-                    one.Stack = 1;
-
-                    // 原子化：必须先确认成功放入背包，才扣减箱子里的原堆叠
-                    if (!Game1.player.addItemToInventoryBool(one))
-                    {
-                        message = "背包已满，无法取出礼物";
-                        return;
-                    }
-
-                    sourceItem.Stack -= 1;
-                    if (sourceItem.Stack <= 0)
-                        items[idx] = null;
-                    chest.clearNulls();
-
-                    // 若玩家原本空手，尝试自动切到刚放进快捷栏的那一格，关手机即可直接递给 NPC
-                    if (wasEmptyHanded)
-                        TryFocusExtractedHotbarSlot(one.QualifiedItemId, gift.Quality);
-
-                    succeeded = true;
-                    string qTag = FormatQualitySuffix(gift.Quality);
-                    message = $"已从「{gift.SourceLabel}」取出 {gift.DisplayName}{qTag}x1";
-                }
-                catch
-                {
-                    message = "提取物品时发生异常，箱内物品未改动";
+                    res = ExecuteAtomicExtract(chest, sourceItem, gift);
                 }
                 finally
                 {
                     chest.mutex.ReleaseLock();
                 }
 
-                onCompleted(succeeded, message);
+                onCompleted(res.ok, res.msg);
             },
             failed: () =>
             {
-                onCompleted(false, "该箱子正被其他玩家占用，请稍后再试");
+                onCompleted(false, "箱子正被队友占用");
             });
+    }
+
+    private static (bool ok, string message) ExecuteAtomicExtract(Chest chest, Item sourceItem, GiftMatchItem gift)
+    {
+        try
+        {
+            var items = chest.GetItemsForPlayer(Game1.player.UniqueMultiplayerID);
+            int idx = items.IndexOf(sourceItem);
+            if (idx < 0 || sourceItem.Stack <= 0)
+                return (false, $"{gift.DisplayName} 已被取走");
+
+            bool wasEmptyHanded = Game1.player.CurrentItem is null;
+            Item one = sourceItem.getOne();
+            one.Stack = 1;
+
+            // 原子化：必须先确认成功放入背包，才扣减箱子里的原堆叠
+            if (!Game1.player.addItemToInventoryBool(one))
+                return (false, "背包已满，无法取出");
+
+            sourceItem.Stack -= 1;
+            if (sourceItem.Stack <= 0)
+                items[idx] = null;
+            chest.clearNulls();
+
+            // 若玩家原本空手，尝试自动切到刚放进快捷栏的那一格，关手机即可直接递给 NPC
+            if (wasEmptyHanded)
+                TryFocusExtractedHotbarSlot(one.QualifiedItemId, gift.Quality);
+
+            string qTag = FormatQualitySuffix(gift.Quality);
+            return (true, $"已取出 {gift.DisplayName}{qTag}x1");
+        }
+        catch
+        {
+            return (false, "提取异常，箱内未改动");
+        }
     }
 
     private static void TryFocusExtractedHotbarSlot(string qualifiedItemId, int quality)

@@ -542,18 +542,23 @@ public sealed class PocketPhoneMenu : IClickableMenu
         b.End();
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
 
-        // 3. 手机状态栏左侧时间/提示
+        // 3. 手机状态栏左侧时间/提示（自动限宽收缩，绝不压到右侧信号与电量图标）
         string statusText = _toastTicks > 0
             ? _toastNotice
             : $"{AdvisorRuleEngine.FormatSeasonZh(_dayCtx.Season)}{_dayCtx.DayOfMonth}日 {AdvisorRuleEngine.FormatTime(_dayCtx.TimeOfDay)}";
-        var stSz = TextWrapHelper.MeasureGameFont(font, statusText, m.CaptionScale);
+        int maxStatusW = Math.Max(100, _statusBarRect.Width - 116);
+        var rawStSz = TextWrapHelper.MeasureGameFont(font, statusText, m.CaptionScale);
+        float stScale = CardLayoutEngine.ComputeFittedTextScale(rawStSz.Width, maxStatusW, m.CaptionScale, horizontalPadding: 0);
+        var stSz = Math.Abs(stScale - m.CaptionScale) < 0.001f
+            ? rawStSz
+            : TextWrapHelper.MeasureGameFont(font, statusText, stScale);
         TextWrapHelper.DrawScaledText(
             b,
             font,
             statusText,
             new Vector2(_statusBarRect.X + 8, _statusBarRect.Center.Y - stSz.Height / 2f),
             _toastTicks > 0 ? new Color(118, 224, 146) : _theme.StatusBarText,
-            m.CaptionScale);
+            stScale);
 
         // 4. 底部手机导航栏文字
         for (int i = 0; i < 4; i++)
