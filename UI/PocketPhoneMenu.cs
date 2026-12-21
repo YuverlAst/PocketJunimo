@@ -899,46 +899,42 @@ public sealed class PocketPhoneMenu : IClickableMenu
         var m = _theme.Metrics;
         TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
 
-        // 社区中心仓库可交材料卡片（随时可见；开启远程提取开关后附带一键提取按钮）
+        // 社区中心仓库可交材料卡片（按「房间 · 收集包」分组；开启远程提取后可按单个收集包精准提取）
         if (_dayCtx.ReadyBundleItems.Count > 0)
         {
             var readyItems = _dayCtx.ReadyBundleItems;
+            var bundleGroups = BundleExtractPlanner.GroupByBundle(readyItems);
             int bundleLevel = Math.Min(GetRevealLevel("cc:ready-bundles"), 2);
             bool bundleSelected = _cards.Count == _selectedIndex;
             var bundleBlocks = new List<TextBlockSpec>();
 
             if (bundleLevel >= 2)
             {
-                foreach (var bi in readyItems.Take(12))
+                foreach (var grp in bundleGroups)
                 {
-                    string qTag = RemoteGiftExtractor.FormatQualitySuffix(bi.MinQuality);
-                    string bpPart = bi.InBackpackCount > 0 ? $"，背包已有{bi.InBackpackCount}" : "";
+                    string itemsText = string.Join("、", grp.Items.Select(bi =>
+                    {
+                        string qTag = RemoteGiftExtractor.FormatQualitySuffix(bi.MinQuality);
+                        return $"{bi.DisplayName}{qTag}x{bi.StillNeedCount}({bi.SourceLabel})";
+                    }));
+                    string roomPrefix = string.IsNullOrWhiteSpace(grp.AreaName) ? "" : $"{grp.AreaName}·";
                     bundleBlocks.Add(new TextBlockSpec
                     {
-                        Text = $"{bi.BundleName}：{bi.DisplayName}{qTag}x{bi.StillNeedCount}({bi.SourceLabel}{bpPart})",
+                        Text = $"{roomPrefix}{grp.BundleName}：{itemsText}",
                         Scale = m.BodyScale,
                         ColorRole = "green"
-                    });
-                }
-                if (readyItems.Count > 12)
-                {
-                    bundleBlocks.Add(new TextBlockSpec
-                    {
-                        Text = $"其余 {readyItems.Count - 12} 项可先提取后再看。",
-                        Scale = m.CaptionScale,
-                        ColorRole = "muted"
                     });
                 }
             }
             else
             {
-                string preview = string.Join("、", readyItems.Take(4).Select(bi =>
+                string preview = string.Join("、", bundleGroups.Take(3).Select(grp =>
                 {
-                    string qTag = RemoteGiftExtractor.FormatQualitySuffix(bi.MinQuality);
-                    return $"{bi.DisplayName}{qTag}x{bi.StillNeedCount}({bi.SourceLabel})";
+                    string roomPrefix = string.IsNullOrWhiteSpace(grp.AreaName) ? "" : $"{grp.AreaName}·";
+                    return $"{roomPrefix}{grp.BundleName}({grp.Items.Count}项)";
                 }));
-                if (readyItems.Count > 4)
-                    preview += $" 等{readyItems.Count}项";
+                if (bundleGroups.Count > 3)
+                    preview += $" 等{bundleGroups.Count}包";
 
                 bundleBlocks.Add(new TextBlockSpec
                 {
@@ -946,11 +942,21 @@ public sealed class PocketPhoneMenu : IClickableMenu
                     Scale = m.BodyScale,
                     ColorRole = "green"
                 });
+
+                if (_config.EnableRemoteGiftExtract && bundleGroups.Count > 1)
+                {
+                    bundleBlocks.Add(new TextBlockSpec
+                    {
+                        Text = "点开可按单个收集包分别提取，免得一次拿太多找不到。",
+                        Scale = m.CaptionScale,
+                        ColorRole = "muted"
+                    });
+                }
             }
 
             var bundleSpec = new CardSpec
             {
-                Title = $"社区中心可交材料 ({readyItems.Count}项在仓库) ({bundleLevel}/2)",
+                Title = $"社区中心可交材料 ({bundleGroups.Count}包·{readyItems.Count}项) ({bundleLevel}/2)",
                 BodyBlocks = bundleBlocks
             };
             var bundleLayout = CardLayoutEngine.LayoutCard(bundleSpec, x, y, w, m, Measure);
@@ -961,7 +967,129 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 Bounds = TextWrapHelper.ToXnaRect(bundleLayout.CardBounds),
                 PrimaryAction = () => CycleRevealLevel("cc:ready-bundles", 2)
             });
-            y += bundleLayout.CardBounds.Height + (_config.EnableRemoteGiftExtract ? 4 : m.CardGap);
+
+            bool showExtractBars = _config.EnableRemoteGiftExtract && (bundleLevel >= 2 || bundleGroups.Count == 1);
+            y += bundleLayout.CardBounds.Height + (showExtractBars ? 4 : m.CardGap);
+
+            if (showExtractBars)
+            {
+                string prefix = Game1.options.gamepadControls ? "[A] " : "> ";
+                foreach (var grp in bundleGroups)
+                {
+                    bool grpSelected = _cards.Count == _selectedIndex;
+                    string roomPrefix = string.IsNullOrWhiteSpace(grp.AreaName) ? "" : $"{grp.AreaName}·";
+                    string itemNames = string.Join("、", grp.Items.Take(3).Select(bi => bi.DisplayName));
+                    if (grp.Items.Count > 3)
+                        itemNames += "…";
+
+                    var grpExtractSpec = new CardSpec
+                    {
+                        Title = $"{prefix}提取「{roomPrefix}{grp.BundleName}」({grp.Items.Count}项：{itemNames})"
+                    };
+                    var grpExtractLayout = CardLayoutEngine.LayoutCard(grpExtractSpec, x, y, w, m, Measure);
+                    RenderCard(b, font, grpExtractLayout, grpSelected, false, null, false, null, _theme.AccentGreen);
+
+                    var capturedGroupItems = grp.Items.ToList();
+                    string capturedBundleName = grp.BundleName;
+                    _cards.Add(new InteractiveCard
+                    {
+                        Id = $"cc-extract:{grp.AreaName}:{grp.BundleName}",
+                        Bounds = TextWrapHelper.ToXnaRect(grpExtractLayout.CardBounds),
+                        PrimaryAction = () =>
+                        {
+                            RemoteGiftExtractor.TryExtractBundleItems(capturedGroupItems, (ok, msg) =>
+                            {
+                                Game1.playSound(ok ? "coin" : "cancel");
+                                ShowToast(ok ? $"{capturedBundleName}：{msg}" : msg);
+                                if (ok)
+                                    RefreshLiveState();
+                            });
+                        }
+                    });
+                    y += grpExtractLayout.CardBounds.Height + 4;
+                }
+
+                if (bundleGroups.Count > 1)
+                {
+                    bool allSelected = _cards.Count == _selectedIndex;
+                    var allExtractSpec = new CardSpec
+                    {
+                        Title = $"{prefix}全部一次提取 ({readyItems.Count}项)"
+                    };
+                    var allExtractLayout = CardLayoutEngine.LayoutCard(allExtractSpec, x, y, w, m, Measure);
+                    RenderCard(b, font, allExtractLayout, allSelected, false, null, false, null, _theme.AccentBlue);
+
+                    var capturedAll = readyItems.ToList();
+                    _cards.Add(new InteractiveCard
+                    {
+                        Id = "cc-extract-all",
+                        Bounds = TextWrapHelper.ToXnaRect(allExtractLayout.CardBounds),
+                        PrimaryAction = () =>
+                        {
+                            RemoteGiftExtractor.TryExtractBundleItems(capturedAll, (ok, msg) =>
+                            {
+                                Game1.playSound(ok ? "coin" : "cancel");
+                                ShowToast(msg);
+                                if (ok)
+                                    RefreshLiveState();
+                            });
+                        }
+                    });
+                    y += allExtractLayout.CardBounds.Height + m.CardGap;
+                }
+                else
+                {
+                    y += Math.Max(0, m.CardGap - 4);
+                }
+            }
+        }
+
+        // 博物馆仓库未捐藏品卡片（开启远程提取后可一键提取到背包直接去捐）
+        if (_dayCtx.ReadyMuseumItems.Count > 0)
+        {
+            var museumItems = _dayCtx.ReadyMuseumItems;
+            int museumLevel = Math.Min(GetRevealLevel("museum:ready-donations"), 2);
+            bool museumSelected = _cards.Count == _selectedIndex;
+            var museumBlocks = new List<TextBlockSpec>();
+
+            if (museumLevel >= 2)
+            {
+                string detailList = string.Join("、", museumItems.Select(mi => $"{mi.DisplayName}({mi.SourceLabel})"));
+                museumBlocks.Add(new TextBlockSpec
+                {
+                    Text = detailList,
+                    Scale = m.BodyScale,
+                    ColorRole = "blue"
+                });
+            }
+            else
+            {
+                string preview = string.Join("、", museumItems.Take(4).Select(mi => mi.DisplayName));
+                if (museumItems.Count > 4)
+                    preview += $" 等{museumItems.Count}项";
+
+                museumBlocks.Add(new TextBlockSpec
+                {
+                    Text = preview,
+                    Scale = m.BodyScale,
+                    ColorRole = "blue"
+                });
+            }
+
+            var museumSpec = new CardSpec
+            {
+                Title = $"博物馆可捐藏品 ({museumItems.Count}项) ({museumLevel}/2)",
+                BodyBlocks = museumBlocks
+            };
+            var museumLayout = CardLayoutEngine.LayoutCard(museumSpec, x, y, w, m, Measure);
+            RenderCard(b, font, museumLayout, museumSelected, false, null, false, null, _theme.AccentBlue);
+            _cards.Add(new InteractiveCard
+            {
+                Id = "museum-ready-donations",
+                Bounds = TextWrapHelper.ToXnaRect(museumLayout.CardBounds),
+                PrimaryAction = () => CycleRevealLevel("museum:ready-donations", 2)
+            });
+            y += museumLayout.CardBounds.Height + (_config.EnableRemoteGiftExtract ? 4 : m.CardGap);
 
             if (_config.EnableRemoteGiftExtract)
             {
@@ -969,32 +1097,32 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 string prefix = Game1.options.gamepadControls ? "[A] " : "> ";
                 var extractSpec = new CardSpec
                 {
-                    Title = $"{prefix}一键提取全部可交献祭材料 ({readyItems.Count}项)"
+                    Title = $"{prefix}一键提取全部可捐藏品 ({museumItems.Count}项)"
                 };
                 var extractLayout = CardLayoutEngine.LayoutCard(extractSpec, x, y, w, m, Measure);
-                RenderCard(b, font, extractLayout, extractSelected, false, null, false, null, _theme.AccentGreen);
+                RenderCard(b, font, extractLayout, extractSelected, false, null, false, null, _theme.AccentBlue);
 
-                var capturedItems = readyItems.ToList();
+                var capturedMuseum = museumItems.ToList();
                 _cards.Add(new InteractiveCard
                 {
-                    Id = "cc-extract-all",
+                    Id = "museum-extract-all",
                     Bounds = TextWrapHelper.ToXnaRect(extractLayout.CardBounds),
                     PrimaryAction = () =>
                     {
-                        RemoteGiftExtractor.TryExtractBundleItems(capturedItems, (ok, msg) =>
+                        RemoteGiftExtractor.TryExtractBundleItems(capturedMuseum, (ok, msg) =>
                         {
                             Game1.playSound(ok ? "coin" : "cancel");
                             ShowToast(msg);
                             if (ok)
                                 RefreshLiveState();
-                        });
+                        }, itemCategoryLabel: "博物馆藏品");
                     }
                 });
                 y += extractLayout.CardBounds.Height + m.CardGap;
             }
         }
 
-        if (_quests.Count == 0 && _dayCtx.ReadyBundleItems.Count == 0)
+        if (_quests.Count == 0 && _dayCtx.ReadyBundleItems.Count == 0 && _dayCtx.ReadyMuseumItems.Count == 0)
         {
             var emptyLines = CardLayoutEngine.WrapText("当前任务日志中没有进行中的任务。接到信件或公告板委托后会自动显示在这里。", m.BodyScale, w - 12, Measure);
             int lh = CardLayoutEngine.ComputeLineHeight(m.BodyScale, m.LineSpacing, Measure);

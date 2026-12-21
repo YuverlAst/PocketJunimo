@@ -374,7 +374,8 @@ public sealed class GameStateReader
             var (schedL1, schedL2) = BuildNpcScheduleInfo(npc, mapReachCache);
             string nextWindow = BuildUpcomingScheduleWindow(npc, curTime, mapReachCache);
             var upcomingStops = ExtractUpcomingScheduleStops(npc, curTime, mapReachCache);
-            bool isCurrentlyInLockedBedroom = IsTileInLockedBedroom(npc.currentLocation?.Name, npc.TilePoint, mapReachCache);
+            var currentBedroom = GetTileBedroomInfo(npc.currentLocation?.Name, npc.TilePoint, mapReachCache);
+            bool isCurrentlyInLockedBedroom = currentBedroom?.IsLocked == true;
             int? firstScheduleTimeToday = npc.Schedule is not null && npc.Schedule.Count > 0
                 ? npc.Schedule.Keys.Min()
                 : null;
@@ -389,7 +390,11 @@ public sealed class GameStateReader
                 npcDefaultMap: npc.DefaultMap,
                 firstScheduleTimeToday: firstScheduleTimeToday,
                 isSleeping: npc.isSleeping.Value,
-                isCurrentlyInLockedBedroom: isCurrentlyInLockedBedroom);
+                isCurrentlyInLockedBedroom: isCurrentlyInLockedBedroom,
+                lockedBedroomLabel: isCurrentlyInLockedBedroom ? currentBedroom!.OwnerDisplayLabel : null);
+
+            string rawLocationName = LocationNameMapper.GetReadableName(npc.currentLocation?.Name, npc.currentLocation);
+            string currentLocDisplay = FormatLocationWithBedroom(rawLocationName, currentBedroom);
 
             var profile = new NpcProfile
             {
@@ -402,7 +407,7 @@ public sealed class GameStateReader
                 CanGiftToday = canGiftToday,
                 GiftsThisWeek = giftsThisWeek,
                 CurrentLocationInternalName = npc.currentLocation?.Name ?? "",
-                CurrentLocationName = LocationNameMapper.GetReadableName(npc.currentLocation?.Name, npc.currentLocation),
+                CurrentLocationName = currentLocDisplay,
                 CanMeetNow = meetability.CanMeetNow,
                 AccessBlockReason = meetability.BlockReason,
                 EarliestMeetHint = meetability.EarliestMeetHint,
@@ -489,8 +494,10 @@ public sealed class GameStateReader
         Dictionary<string, IndoorBedroomReachability.PrecomputedMapReachability>? mapReachCache = null)
     {
         string currentLoc = LocationNameMapper.GetReadableName(npc.currentLocation?.Name, npc.currentLocation);
-        bool nowInBedroom = mapReachCache is not null && IsTileInLockedBedroom(npc.currentLocation?.Name, npc.TilePoint, mapReachCache);
-        string currentLocDisplay = nowInBedroom ? $"{currentLoc}(卧室)" : currentLoc;
+        var nowBedroom = mapReachCache is not null
+            ? GetTileBedroomInfo(npc.currentLocation?.Name, npc.TilePoint, mapReachCache)
+            : null;
+        string currentLocDisplay = FormatLocationWithBedroom(currentLoc, nowBedroom);
         if (npc.Schedule is null || npc.Schedule.Count == 0)
         {
             return ($"当前在「{currentLocDisplay}」一带", $"当前在 {currentLocDisplay}（今日无固定外出日程）");
@@ -507,8 +514,10 @@ public sealed class GameStateReader
         var labeledStops = ordered.Select(kv =>
         {
             string locName = LocationNameMapper.GetReadableName(kv.Value.targetLocationName);
-            bool inBedroom = mapReachCache is not null && IsScheduleStopInLockedBedroom(kv.Value, mapReachCache);
-            return (kv.Key, inBedroom ? $"{locName}(卧室)" : locName);
+            var bedroom = mapReachCache is not null
+                ? GetScheduleStopBedroomInfo(kv.Value, mapReachCache)
+                : null;
+            return (kv.Key, FormatLocationWithBedroom(locName, bedroom));
         });
         string scheduleL2 = AdvisorRuleEngine.FormatCompactSchedule(labeledStops);
 
@@ -528,8 +537,10 @@ public sealed class GameStateReader
         foreach (var kv in npc.Schedule.Where(kv => kv.Key >= currentTimeOfDay).OrderBy(kv => kv.Key))
         {
             string locName = LocationNameMapper.GetReadableName(kv.Value.targetLocationName);
-            bool inBedroom = mapReachCache is not null && IsScheduleStopInLockedBedroom(kv.Value, mapReachCache);
-            string label = inBedroom ? $"{locName}(卧室)" : locName;
+            var bedroom = mapReachCache is not null
+                ? GetScheduleStopBedroomInfo(kv.Value, mapReachCache)
+                : null;
+            string label = FormatLocationWithBedroom(locName, bedroom);
             if (string.Equals(label, prevLabel, StringComparison.Ordinal))
                 continue;
             prevLabel = label;
@@ -555,40 +566,69 @@ public sealed class GameStateReader
             .Select(kv =>
             {
                 string targetLoc = kv.Value.targetLocationName ?? "";
-                bool inBedroom = mapReachCache is not null && IsScheduleStopInLockedBedroom(kv.Value, mapReachCache);
+                var bedroom = mapReachCache is not null
+                    ? GetScheduleStopBedroomInfo(kv.Value, mapReachCache)
+                    : null;
+                bool inLockedBedroom = bedroom?.IsLocked == true;
                 return new ScheduleStop(
                     kv.Key,
                     targetLoc,
                     LocationNameMapper.GetReadableName(targetLoc),
-                    inBedroom);
+                    inLockedBedroom);
             })
             .ToList();
     }
 
-    private static bool IsScheduleStopInLockedBedroom(
+    private static string FormatLocationWithBedroom(string locDisplayName, BedroomTileInfo? bedroom)
+    {
+        if (bedroom is null)
+            return locDisplayName;
+
+        return bedroom.IsLocked
+            ? $"{locDisplayName}({bedroom.OwnerDisplayLabel}·不可进)"
+            : $"{locDisplayName}({bedroom.OwnerDisplayLabel})";
+    }
+
+    private static string FormatBedroomOwnerLabel(IReadOnlyList<string> ownerNpcNames)
+    {
+        var names = new List<string>();
+        foreach (string internalName in ownerNpcNames)
+        {
+            if (string.IsNullOrWhiteSpace(internalName))
+                continue;
+            string? display = Game1.getCharacterFromName(internalName)?.displayName;
+            string finalName = string.IsNullOrWhiteSpace(display) ? internalName.Trim() : display.Trim();
+            if (!names.Contains(finalName, StringComparer.OrdinalIgnoreCase))
+                names.Add(finalName);
+        }
+
+        return names.Count > 0 ? $"{string.Join("/", names)}卧室" : "卧室";
+    }
+
+    private static BedroomTileInfo? GetScheduleStopBedroomInfo(
         SchedulePathDescription stop,
         Dictionary<string, IndoorBedroomReachability.PrecomputedMapReachability> cache)
     {
         if (stop is null || string.IsNullOrWhiteSpace(stop.targetLocationName))
-            return false;
+            return null;
 
         // 优先使用星露谷 1.6 原生 targetTile 字段（即使 route 为空或跨图也能精准拿到终点瓷砖）
         Point targetTile = stop.targetTile != Point.Zero
             ? stop.targetTile
             : (stop.route is { Count: > 0 } ? stop.route.Last() : Point.Zero);
         if (targetTile == Point.Zero)
-            return false;
+            return null;
 
-        return IsTileInLockedBedroom(stop.targetLocationName, targetTile, cache);
+        return GetTileBedroomInfo(stop.targetLocationName, targetTile, cache);
     }
 
-    private static bool IsTileInLockedBedroom(
+    private static BedroomTileInfo? GetTileBedroomInfo(
         string? locationInternalName,
         Point tile,
         Dictionary<string, IndoorBedroomReachability.PrecomputedMapReachability> cache)
     {
         if (string.IsNullOrWhiteSpace(locationInternalName))
-            return false;
+            return null;
 
         try
         {
@@ -597,17 +637,17 @@ public sealed class GameStateReader
                 reach = BuildMapReachability(locationInternalName);
                 cache[locationInternalName] = reach;
             }
-            return reach.IsBehindLockedDoor(tile.X, tile.Y);
+            return reach.GetBedroomInfo(tile.X, tile.Y);
         }
         catch
         {
-            return false;
+            return null;
         }
     }
 
     private static IndoorBedroomReachability.PrecomputedMapReachability BuildMapReachability(string locationInternalName)
     {
-        var empty = new IndoorBedroomReachability.PrecomputedMapReachability(new bool[0, 0], new bool[0, 0], Array.Empty<(int, int)>(), false);
+        var empty = new IndoorBedroomReachability.PrecomputedMapReachability(new bool[0, 0], Array.Empty<BedroomDoorSpec>(), Array.Empty<(int, int)>());
         var location = Game1.getLocationFromName(locationInternalName);
         if (location?.Map is null || location.IsOutdoors)
             return empty;
@@ -623,8 +663,7 @@ public sealed class GameStateReader
             return empty;
 
         var walkable = new bool[w, h];
-        var lockedDoors = new bool[w, h];
-        bool hasLockedDoors = false;
+        var bedroomDoors = new List<BedroomDoorSpec>();
 
         // 预先把 location.interiorDoors 里的门备份瓦片收集起来（运行时门若处于打开状态，Buildings 层瓦片会被临时移除，但 door.Tile 永久保留 Action）
         var interiorDoorActions = new Dictionary<Point, string>();
@@ -667,11 +706,8 @@ public sealed class GameStateReader
                         bool canOpen = owners.Any(name =>
                             Game1.player.getFriendshipHeartLevelForNPC(name) >= 2 ||
                             string.Equals(Game1.player.spouse, name, StringComparison.OrdinalIgnoreCase));
-                        if (!canOpen)
-                        {
-                            lockedDoors[x, y] = true;
-                            hasLockedDoors = true;
-                        }
+                        string ownerLabel = FormatBedroomOwnerLabel(owners);
+                        bedroomDoors.Add(new BedroomDoorSpec(x, y, owners, ownerLabel, !canOpen));
                     }
                     continue;
                 }
@@ -695,7 +731,7 @@ public sealed class GameStateReader
             }
         }
 
-        if (!hasLockedDoors)
+        if (bedroomDoors.Count == 0)
             return empty;
 
         var entries = new List<(int X, int Y)>();
@@ -712,7 +748,7 @@ public sealed class GameStateReader
         if (entries.Count == 0 && location.warps.Count > 0)
             entries.Add((location.warps[0].X, location.warps[0].Y));
 
-        return new IndoorBedroomReachability.PrecomputedMapReachability(walkable, lockedDoors, entries, true);
+        return new IndoorBedroomReachability.PrecomputedMapReachability(walkable, bedroomDoors, entries);
     }
 
     public string BuildNpcDebugReport(string npcQuery)
@@ -725,8 +761,10 @@ public sealed class GameStateReader
         var cache = new Dictionary<string, IndoorBedroomReachability.PrecomputedMapReachability>(StringComparer.OrdinalIgnoreCase);
         int hearts = Game1.player.getFriendshipHeartLevelForNPC(npc.Name);
         string locName = npc.currentLocation?.Name ?? "(null)";
-        bool nowLocked = IsTileInLockedBedroom(locName, npc.TilePoint, cache);
-        sb.AppendLine($"NPC={npc.Name}({npc.displayName}) hearts={hearts} DefaultMap={npc.DefaultMap} CurLoc={locName} Tile=({npc.TilePoint.X},{npc.TilePoint.Y}) NowInLockedBedroom={nowLocked}");
+        var nowBedroom = GetTileBedroomInfo(locName, npc.TilePoint, cache);
+        bool nowLocked = nowBedroom?.IsLocked == true;
+        string nowRoomDesc = nowBedroom is null ? "public" : $"{nowBedroom.OwnerDisplayLabel}(locked={nowBedroom.IsLocked})";
+        sb.AppendLine($"NPC={npc.Name}({npc.displayName}) hearts={hearts} DefaultMap={npc.DefaultMap} CurLoc={locName} Tile=({npc.TilePoint.X},{npc.TilePoint.Y}) Room={nowRoomDesc} NowInLockedBedroom={nowLocked}");
 
         if (npc.currentLocation is not null)
         {
@@ -755,8 +793,10 @@ public sealed class GameStateReader
                 Point endTile = kv.Value.targetTile != Point.Zero
                     ? kv.Value.targetTile
                     : (kv.Value.route is { Count: > 0 } ? kv.Value.route.Last() : Point.Zero);
-                bool stopLocked = IsScheduleStopInLockedBedroom(kv.Value, cache);
-                sb.AppendLine($"  {kv.Key} -> {kv.Value.targetLocationName} target=({kv.Value.targetTile.X},{kv.Value.targetTile.Y}) end=({endTile.X},{endTile.Y}) inLockedBedroom={stopLocked}");
+                var stopBedroom = GetScheduleStopBedroomInfo(kv.Value, cache);
+                bool stopLocked = stopBedroom?.IsLocked == true;
+                string stopRoomDesc = stopBedroom is null ? "public" : $"{stopBedroom.OwnerDisplayLabel}(locked={stopBedroom.IsLocked})";
+                sb.AppendLine($"  {kv.Key} -> {kv.Value.targetLocationName} target=({kv.Value.targetTile.X},{kv.Value.targetTile.Y}) end=({endTile.X},{endTile.Y}) room={stopRoomDesc} inLockedBedroom={stopLocked}");
             }
         }
 
@@ -1020,6 +1060,83 @@ public sealed class GameStateReader
         }
 
         return ready;
+    }
+
+    public List<BundleExtractItem> BuildReadyMuseumExtractItems(List<OwnedItemRecord> ownedItems)
+    {
+        var ready = new List<BundleExtractItem>();
+        if (ownedItems is null || ownedItems.Count == 0)
+            return ready;
+
+        if (Game1.getLocationFromName("ArchaeologyHouse") is not LibraryMuseum museum)
+            return ready;
+
+        foreach (var group in ownedItems
+            .Where(o => !string.IsNullOrWhiteSpace(o.BareItemId) && o.Stack > 0)
+            .GroupBy(o => o.BareItemId, StringComparer.OrdinalIgnoreCase))
+        {
+            // 背包里已经带着一件待捐品就无需从箱子重复提取
+            if (group.Any(o => o.IsInBackpack))
+                continue;
+
+            var chestRecords = group
+                .Where(o => !o.IsInBackpack && o.SourceChest is not null && o.Item is not null)
+                .ToList();
+            if (chestRecords.Count == 0)
+                continue;
+
+            bool suitable;
+            try
+            {
+                suitable = museum.isItemSuitableForDonation(chestRecords[0].Item);
+            }
+            catch
+            {
+                suitable = false;
+            }
+            if (!suitable)
+                continue;
+
+            var candidates = chestRecords
+                .Select((r, idx) => new BundleExtractPlanner.CandidateStack(idx, r.Stack, r.Quality, r.ContainerLabel))
+                .ToList();
+            var picked = BundleExtractPlanner.SelectStacksForRequirement(1, 0, 0, candidates);
+            if (picked.Count == 0)
+                continue;
+
+            var firstRec = chestRecords[picked[0].Index];
+            string displayName = !string.IsNullOrWhiteSpace(firstRec.DisplayName)
+                ? firstRec.DisplayName
+                : (ItemRegistry.GetData($"(O){group.Key}")?.DisplayName ?? group.Key);
+
+            ready.Add(new BundleExtractItem
+            {
+                AreaName = "博物馆",
+                BundleName = "未捐藏品",
+                ItemId = group.Key,
+                DisplayName = displayName,
+                RequiredCount = 1,
+                InBackpackCount = 0,
+                MinQuality = 0,
+                SourceLabel = firstRec.ContainerLabel,
+                ChestStacks = new List<BundleChestStackRef>
+                {
+                    new()
+                    {
+                        SourceLabel = firstRec.ContainerLabel,
+                        Stack = firstRec.Stack,
+                        Quality = firstRec.Quality,
+                        SourceChestRef = firstRec.SourceChest,
+                        SourceLocationRef = firstRec.SourceLocation,
+                        SourceItemRef = firstRec.Item
+                    }
+                }
+            });
+        }
+
+        return ready
+            .OrderBy(i => i.DisplayName, StringComparer.CurrentCulture)
+            .ToList();
     }
 
     private static List<BundleExtractPlanner.BundleSlotRequirement> ReadUncompletedBundleRequirements()

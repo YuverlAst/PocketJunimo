@@ -1,9 +1,27 @@
 namespace PocketJunimo.Core;
 
 /// <summary>
+/// 室内卧室门定义（位置、门禁归属 NPC 与当前对玩家是否上锁）。
+/// </summary>
+public sealed record BedroomDoorSpec(
+    int X,
+    int Y,
+    IReadOnlyList<string> OwnerNpcNames,
+    string OwnerDisplayLabel,
+    bool IsLocked);
+
+/// <summary>
+/// 某块室内瓦片所属的私人卧室信息（区分是谁的卧室以及当前是否不可进）。
+/// </summary>
+public sealed record BedroomTileInfo(
+    IReadOnlyList<string> OwnerNpcNames,
+    string OwnerDisplayLabel,
+    bool IsLocked);
+
+/// <summary>
 /// 基于「不锁门 vs 锁门」差分 BFS 的室内卧室门禁检测器（纯算法，零游戏依赖，支持单元测试与全地图 Mod）。
 /// 原理：若从室内入口出发，开启某扇 Door 瓦片能走到目标点（或其相邻地板），但锁上该门后无法到达，
-/// 则数学上必然说明目标点位于该锁门后的私人卧室中。
+/// 则数学上必然说明目标点位于该锁门后的私人卧室中；同时可按门归属精确区分「谁的卧室」。
 /// </summary>
 public static class IndoorBedroomReachability
 {
@@ -87,13 +105,23 @@ public static class IndoorBedroomReachability
     }
 
     /// <summary>
-    /// 预计算同一张室内地图的可达矩阵，避免对同图多个 NPC/日程重复 BFS。
+    /// 预计算同一张室内地图的可达矩阵与卧室归属图，避免对同图多个 NPC/日程重复 BFS。
     /// </summary>
     public sealed class PrecomputedMapReachability
     {
+        private sealed record BedroomGroup(
+            IReadOnlyList<string> OwnerNpcNames,
+            string OwnerDisplayLabel,
+            bool IsLocked,
+            List<(int X, int Y)> DoorTiles);
+
         private readonly bool[,] _reachableUnlocked;
         private readonly bool[,] _reachableLocked;
+        private readonly bool[,] _reachablePublic;
+        private readonly int[,] _roomGroupIndex;
+        private readonly List<BedroomGroup> _groups;
         private readonly bool _hasLockedDoors;
+        private readonly bool _hasBedrooms;
 
         public PrecomputedMapReachability(
             bool[,] walkableBase,
@@ -102,6 +130,10 @@ public static class IndoorBedroomReachability
             bool hasLockedDoors)
         {
             _hasLockedDoors = hasLockedDoors && entryPoints.Count > 0;
+            _hasBedrooms = false;
+            _groups = new List<BedroomGroup>();
+            _reachablePublic = new bool[0, 0];
+            _roomGroupIndex = new int[0, 0];
             if (_hasLockedDoors)
             {
                 _reachableUnlocked = RunBfs(walkableBase, null, entryPoints);
@@ -114,6 +146,142 @@ public static class IndoorBedroomReachability
             }
         }
 
+        public PrecomputedMapReachability(
+            bool[,] walkableBase,
+            IReadOnlyList<BedroomDoorSpec> bedroomDoors,
+            IReadOnlyList<(int X, int Y)> entryPoints)
+        {
+            int width = walkableBase.GetLength(0);
+            int height = walkableBase.GetLength(1);
+            _groups = new List<BedroomGroup>();
+
+            if (width <= 0 || height <= 0 || bedroomDoors.Count == 0 || entryPoints.Count == 0)
+            {
+                _hasBedrooms = false;
+                _hasLockedDoors = false;
+                _reachableUnlocked = new bool[0, 0];
+                _reachableLocked = new bool[0, 0];
+                _reachablePublic = new bool[0, 0];
+                _roomGroupIndex = new int[0, 0];
+                return;
+            }
+
+            var allBedroomDoorsMask = new bool[width, height];
+            var lockedDoorMask = new bool[width, height];
+            var doorGroupMap = new int[width, height];
+            for (int x = 0; x < width; x++)
+                for (int y = 0; y < height; y++)
+                    doorGroupMap[x, y] = -1;
+
+            var groupIndexByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            bool anyLocked = false;
+
+            foreach (var door in bedroomDoors)
+            {
+                if (door.X < 0 || door.Y < 0 || door.X >= width || door.Y >= height)
+                    continue;
+                if (door.OwnerNpcNames is null || door.OwnerNpcNames.Count == 0)
+                    continue;
+
+                string key = string.Join(",", door.OwnerNpcNames
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .Select(n => n.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(n => n, StringComparer.OrdinalIgnoreCase));
+                if (string.IsNullOrWhiteSpace(key))
+                    continue;
+
+                if (!groupIndexByKey.TryGetValue(key, out int gIdx))
+                {
+                    gIdx = _groups.Count;
+                    groupIndexByKey[key] = gIdx;
+                    string label = string.IsNullOrWhiteSpace(door.OwnerDisplayLabel)
+                        ? "卧室"
+                        : door.OwnerDisplayLabel.Trim();
+                    _groups.Add(new BedroomGroup(door.OwnerNpcNames, label, door.IsLocked, new List<(int, int)>()));
+                }
+                else if (door.IsLocked && !_groups[gIdx].IsLocked)
+                {
+                    _groups[gIdx] = _groups[gIdx] with { IsLocked = true };
+                }
+
+                _groups[gIdx].DoorTiles.Add((door.X, door.Y));
+                allBedroomDoorsMask[door.X, door.Y] = true;
+                doorGroupMap[door.X, door.Y] = gIdx;
+                if (door.IsLocked)
+                {
+                    lockedDoorMask[door.X, door.Y] = true;
+                    anyLocked = true;
+                }
+            }
+
+            if (_groups.Count == 0)
+            {
+                _hasBedrooms = false;
+                _hasLockedDoors = false;
+                _reachableUnlocked = new bool[0, 0];
+                _reachableLocked = new bool[0, 0];
+                _reachablePublic = new bool[0, 0];
+                _roomGroupIndex = new int[0, 0];
+                return;
+            }
+
+            _hasBedrooms = true;
+            _hasLockedDoors = anyLocked;
+            _reachableUnlocked = RunBfs(walkableBase, null, entryPoints);
+            _reachablePublic = RunBfs(walkableBase, allBedroomDoorsMask, entryPoints);
+            _reachableLocked = anyLocked ? RunBfs(walkableBase, lockedDoorMask, entryPoints) : _reachableUnlocked;
+
+            _roomGroupIndex = new int[width, height];
+            for (int x = 0; x < width; x++)
+                for (int y = 0; y < height; y++)
+                    _roomGroupIndex[x, y] = -1;
+
+            int[] dx = { 1, -1, 0, 0 };
+            int[] dy = { 0, 0, 1, -1 };
+
+            for (int g = 0; g < _groups.Count; g++)
+            {
+                var visited = new bool[width, height];
+                var queue = new Queue<(int X, int Y)>();
+
+                foreach (var (doorX, doorY) in _groups[g].DoorTiles)
+                {
+                    if (!walkableBase[doorX, doorY])
+                        continue;
+                    visited[doorX, doorY] = true;
+                    queue.Enqueue((doorX, doorY));
+                    if (!_reachablePublic[doorX, doorY])
+                        _roomGroupIndex[doorX, doorY] = g;
+                }
+
+                while (queue.Count > 0)
+                {
+                    var (cx, cy) = queue.Dequeue();
+                    for (int i = 0; i < 4; i++)
+                    {
+                        int nx = cx + dx[i];
+                        int ny = cy + dy[i];
+                        if (nx < 0 || ny < 0 || nx >= width || ny >= height)
+                            continue;
+                        if (visited[nx, ny] || !walkableBase[nx, ny])
+                            continue;
+                        // 绝不回流到公共大厅
+                        if (_reachablePublic[nx, ny])
+                            continue;
+                        // 不跨入属于其他卧室组的门
+                        if (doorGroupMap[nx, ny] >= 0 && doorGroupMap[nx, ny] != g)
+                            continue;
+
+                        visited[nx, ny] = true;
+                        if (_roomGroupIndex[nx, ny] < 0)
+                            _roomGroupIndex[nx, ny] = g;
+                        queue.Enqueue((nx, ny));
+                    }
+                }
+            }
+        }
+
         public bool IsBehindLockedDoor(int tileX, int tileY)
         {
             if (!_hasLockedDoors)
@@ -121,6 +289,52 @@ public static class IndoorBedroomReachability
 
             return IsPointOrAdjacentReachable(_reachableUnlocked, tileX, tileY)
                 && !IsPointOrAdjacentReachable(_reachableLocked, tileX, tileY);
+        }
+
+        /// <summary>
+        /// 返回目标瓦片所属的卧室归属与门禁状态；若位于公共大厅或不可达则返回 null。
+        /// </summary>
+        public BedroomTileInfo? GetBedroomInfo(int tileX, int tileY)
+        {
+            if (!_hasBedrooms)
+                return null;
+
+            if (!IsPointOrAdjacentReachable(_reachableUnlocked, tileX, tileY))
+                return null;
+
+            if (IsPointOrAdjacentReachable(_reachablePublic, tileX, tileY))
+                return null;
+
+            int g = GetPointOrAdjacentGroupIndex(_roomGroupIndex, tileX, tileY);
+            if (g < 0 || g >= _groups.Count)
+                return null;
+
+            bool isLocked = _groups[g].IsLocked
+                || (_hasLockedDoors && !IsPointOrAdjacentReachable(_reachableLocked, tileX, tileY));
+            return new BedroomTileInfo(_groups[g].OwnerNpcNames, _groups[g].OwnerDisplayLabel, isLocked);
+        }
+
+        private static int GetPointOrAdjacentGroupIndex(int[,] roomGroupIndex, int x, int y)
+        {
+            int width = roomGroupIndex.GetLength(0);
+            int height = roomGroupIndex.GetLength(1);
+            if (width == 0 || height == 0)
+                return -1;
+
+            if (x >= 0 && y >= 0 && x < width && y < height && roomGroupIndex[x, y] >= 0)
+                return roomGroupIndex[x, y];
+
+            int[] dx = { 0, 0, -1, 1 };
+            int[] dy = { -1, 1, 0, 0 };
+            for (int i = 0; i < 4; i++)
+            {
+                int nx = x + dx[i];
+                int ny = y + dy[i];
+                if (nx >= 0 && ny >= 0 && nx < width && ny < height && roomGroupIndex[nx, ny] >= 0)
+                    return roomGroupIndex[nx, ny];
+            }
+
+            return -1;
         }
     }
 

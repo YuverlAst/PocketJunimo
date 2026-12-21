@@ -92,5 +92,25 @@ public class RemoteBundleExtractTests
         Assert.Equal("已提取 3 项献祭材料到背包", RemoteGiftExtractor.FormatBatchExtractResult(3, 0, 0, 0));
         Assert.Equal("已提取 2 项(背包已满)", RemoteGiftExtractor.FormatBatchExtractResult(2, 1, 0, 0));
         Assert.Equal("背包已满，无法提取献祭材料", RemoteGiftExtractor.FormatBatchExtractResult(0, 1, 0, 0));
+        Assert.Equal("已提取 4 项博物馆藏品到背包", RemoteGiftExtractor.FormatBatchExtractResult(4, 0, 0, 0, "博物馆藏品"));
+        Assert.Equal("背包已满，无法提取博物馆藏品", RemoteGiftExtractor.FormatBatchExtractResult(0, 1, 0, 0, "博物馆藏品"));
+    }
+
+    [Fact]
+    public void GroupByBundle_GroupsItemsByRoomAndBundleName()
+    {
+        var items = new List<BundleExtractItem>
+        {
+            new() { AreaName = "茶水间", BundleName = "夏季作物", DisplayName = "番茄" },
+            new() { AreaName = "工艺室", BundleName = "夏季觅食", DisplayName = "葡萄" },
+            new() { AreaName = "茶水间", BundleName = "夏季作物", DisplayName = "蓝莓" },
+            new() { AreaName = "工艺室", BundleName = "夏季觅食", DisplayName = "甜豌豆" }
+        };
+
+        var groups = BundleExtractPlanner.GroupByBundle(items);
+
+        Assert.Equal(2, groups.Count);
+        Assert.Contains(groups, g => g.AreaName == "茶水间" && g.BundleName == "夏季作物" && g.Items.Count == 2);
+        Assert.Contains(groups, g => g.AreaName == "工艺室" && g.BundleName == "夏季觅食" && g.Items.Count == 2);
     }
 }

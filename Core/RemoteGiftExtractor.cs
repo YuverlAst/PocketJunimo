@@ -209,16 +209,17 @@ public static class RemoteGiftExtractor
     }
 
     /// <summary>
-    /// 批量原子提取仓库中可交社区中心献祭的材料到玩家背包：
+    /// 批量原子提取仓库中可交社区中心献祭或博物馆捐赠的物品到玩家背包：
     /// 严守“先入背包成功再扣原箱”，背包满立即停止且不丢物；联机房主全图权威扣减，客机仅提取同图箱子。
     /// </summary>
     public static void TryExtractBundleItems(
         IReadOnlyList<BundleExtractItem> bundleItems,
-        Action<bool, string> onCompleted)
+        Action<bool, string> onCompleted,
+        string itemCategoryLabel = "献祭材料")
     {
         if (bundleItems is null || bundleItems.Count == 0)
         {
-            onCompleted(false, "仓库暂无可提取的献祭材料");
+            onCompleted(false, $"仓库暂无可提取的{itemCategoryLabel}");
             return;
         }
 
@@ -252,7 +253,7 @@ public static class RemoteGiftExtractor
             {
                 if (idx >= localEntries.Count)
                 {
-                    onCompleted(extracted > 0, FormatBatchExtractResult(extracted, skippedFull, skippedLocked, skippedRemote));
+                    onCompleted(extracted > 0, FormatBatchExtractResult(extracted, skippedFull, skippedLocked, skippedRemote, itemCategoryLabel));
                     return;
                 }
 
@@ -265,7 +266,7 @@ public static class RemoteGiftExtractor
                     if (lockHit) skippedLocked++;
                     if (fullHit)
                     {
-                        onCompleted(extracted > 0, FormatBatchExtractResult(extracted, skippedFull, skippedLocked, skippedRemote));
+                        onCompleted(extracted > 0, FormatBatchExtractResult(extracted, skippedFull, skippedLocked, skippedRemote, itemCategoryLabel));
                         return;
                     }
                     ProcessNextFarmhand(idx + 1);
@@ -324,7 +325,7 @@ public static class RemoteGiftExtractor
             }
         }
 
-        onCompleted(okCount > 0, FormatBatchExtractResult(okCount, fullCount, lockCount, 0));
+        onCompleted(okCount > 0, FormatBatchExtractResult(okCount, fullCount, lockCount, 0, itemCategoryLabel));
     }
 
     private static void ProcessFarmhandStack(
@@ -413,14 +414,20 @@ public static class RemoteGiftExtractor
         }
     }
 
-    public static string FormatBatchExtractResult(int extracted, int skippedFull, int skippedLocked, int skippedRemote)
+    public static string FormatBatchExtractResult(
+        int extracted,
+        int skippedFull,
+        int skippedLocked,
+        int skippedRemote,
+        string itemCategoryLabel = "献祭材料")
     {
+        string label = string.IsNullOrWhiteSpace(itemCategoryLabel) ? "物品" : itemCategoryLabel.Trim();
         if (extracted <= 0)
         {
-            if (skippedFull > 0) return "背包已满，无法提取献祭材料";
+            if (skippedFull > 0) return $"背包已满，无法提取{label}";
             if (skippedLocked > 0) return "箱子正被队友占用";
             if (skippedRemote > 0) return "联机客机仅支持提取同图箱子";
-            return "未提取到献祭材料";
+            return $"未提取到{label}";
         }
 
         var notes = new List<string>();
@@ -429,7 +436,7 @@ public static class RemoteGiftExtractor
         if (skippedRemote > 0) notes.Add($"跳过远端{skippedRemote}项");
 
         return notes.Count == 0
-            ? $"已提取 {extracted} 项献祭材料到背包"
+            ? $"已提取 {extracted} 项{label}到背包"
             : $"已提取 {extracted} 项({string.Join("，", notes)})";
     }
 }

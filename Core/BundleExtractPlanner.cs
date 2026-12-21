@@ -130,4 +130,24 @@ public static class BundleExtractPlanner
         }
         return picked;
     }
+
+    public sealed record BundleExtractGroup(
+        string AreaName,
+        string BundleName,
+        List<BundleExtractItem> Items);
+
+    /// <summary>按「房间 + 收集包」分组，便于玩家一次只提取单个收集包所需材料，避免背包堆满难找对应房间。</summary>
+    public static List<BundleExtractGroup> GroupByBundle(IReadOnlyList<BundleExtractItem>? items)
+    {
+        if (items is null || items.Count == 0)
+            return new List<BundleExtractGroup>();
+
+        return items
+            .GroupBy(
+                i => (Area: i.AreaName ?? "", Bundle: i.BundleName ?? ""),
+                (key, grp) => new BundleExtractGroup(key.Area, key.Bundle, grp.ToList()))
+            .OrderBy(g => g.AreaName, StringComparer.CurrentCulture)
+            .ThenBy(g => g.BundleName, StringComparer.CurrentCulture)
+            .ToList();
+    }
 }

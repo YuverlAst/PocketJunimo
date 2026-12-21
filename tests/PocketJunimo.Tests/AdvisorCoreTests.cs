@@ -711,6 +711,82 @@ public sealed class AdvisorCoreTests
     }
 
     [Fact]
+    public void IndoorBedroomReachability_DistinguishesMultipleBedroomsByOwnerAndLockState()
+    {
+        // 模拟皮埃尔杂货店 11x6：
+        // y=4..5 为大厅（入口在 5,5）；y=3 为墙，其中 (2,3) 是阿比盖尔卧室门，(8,3) 是皮埃尔/卡洛琳卧室门
+        // x=0..4, y=0..2 为阿比盖尔卧室；x=5 为隔墙；x=6..10, y=0..2 为皮埃尔/卡洛琳卧室；(9,1) 为不可走床铺家具
+        var walkable = new bool[11, 6];
+        for (int x = 0; x < 11; x++)
+        {
+            for (int y = 0; y < 6; y++)
+            {
+                if (y == 3 && x != 2 && x != 8)
+                    continue;
+                if (y <= 2 && x == 5)
+                    continue;
+                walkable[x, y] = true;
+            }
+        }
+        walkable[9, 1] = false; // 皮埃尔卧室内的家具/床
+
+        var doors = new List<BedroomDoorSpec>
+        {
+            new(2, 3, new[] { "Abigail" }, "阿比盖尔卧室", IsLocked: false),
+            new(8, 3, new[] { "Pierre", "Caroline" }, "皮埃尔/卡洛琳卧室", IsLocked: true)
+        };
+        var reach = new IndoorBedroomReachability.PrecomputedMapReachability(walkable, doors, new[] { (5, 5) });
+
+        // 大厅返回 null
+        Assert.Null(reach.GetBedroomInfo(5, 4));
+        Assert.False(reach.IsBehindLockedDoor(5, 4));
+
+        // 阿比盖尔自己的卧室：识别出归属且未上锁
+        var abiRoom = reach.GetBedroomInfo(1, 1);
+        Assert.NotNull(abiRoom);
+        Assert.Equal("阿比盖尔卧室", abiRoom!.OwnerDisplayLabel);
+        Assert.False(abiRoom.IsLocked);
+        Assert.False(reach.IsBehindLockedDoor(1, 1));
+
+        // 皮埃尔/卡洛琳卧室（含床铺家具格）：识别出归属且已上锁
+        var pierreRoom = reach.GetBedroomInfo(8, 1);
+        Assert.NotNull(pierreRoom);
+        Assert.Equal("皮埃尔/卡洛琳卧室", pierreRoom!.OwnerDisplayLabel);
+        Assert.True(pierreRoom.IsLocked);
+        Assert.True(reach.IsBehindLockedDoor(8, 1));
+
+        var pierreBed = reach.GetBedroomInfo(9, 1);
+        Assert.NotNull(pierreBed);
+        Assert.Equal("皮埃尔/卡洛琳卧室", pierreBed!.OwnerDisplayLabel);
+        Assert.True(pierreBed.IsLocked);
+    }
+
+    [Fact]
+    public void LocationAccessEvaluator_ReportsSpecificOwnerWhenHighHeartNpcEntersLockedOtherBedroom()
+    {
+        // 阿比盖尔已 4 心（自己卧室可进），但此刻走进未满 2 心的皮埃尔/卡洛琳卧室
+        var stops = new List<ScheduleStop>
+        {
+            new(1100, "SeedShop", "皮埃尔杂货店", IsInLockedBedroom: false)
+        };
+
+        var result = LocationAccessEvaluator.EvaluateNpcMeetability(
+            currentLocationInternalName: "SeedShop",
+            currentTimeOfDay: 930,
+            dayOfMonth: 5,
+            isRaining: false,
+            npcFriendshipHearts: 4,
+            upcomingStops: stops,
+            npcDefaultMap: "SeedShop",
+            isCurrentlyInLockedBedroom: true,
+            lockedBedroomLabel: "皮埃尔/卡洛琳卧室");
+
+        Assert.False(result.CanMeetNow);
+        Assert.Equal("未满2心进不了皮埃尔/卡洛琳卧室", result.BlockReason);
+        Assert.Equal("11:00出卧室在皮埃尔杂货店可遇", result.EarliestMeetHint);
+    }
+
+    [Fact]
     public void FormatCompactSchedule_DeduplicatesConsecutiveSameLocationsButKeepsBedroomTransitions()
     {
         // 连续同地点（如广场->广场、镇长庄园->镇长庄园）自动合并

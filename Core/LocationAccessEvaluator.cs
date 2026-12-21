@@ -214,7 +214,8 @@ public static class LocationAccessEvaluator
         string? npcDefaultMap = null,
         int? firstScheduleTimeToday = null,
         bool isSleeping = false,
-        bool isCurrentlyInLockedBedroom = false)
+        bool isCurrentlyInLockedBedroom = false,
+        string? lockedBedroomLabel = null)
     {
         var nowAccess = EvaluateLocationAccess(
             currentLocationInternalName,
@@ -225,7 +226,7 @@ public static class LocationAccessEvaluator
             unlocks);
 
         // 0. 同地图卧室门禁：
-        //    a) 差分 BFS 精确检测到 NPC 当前就在未满2心的锁门卧室内（如阿比盖尔 09:00~10:30 在杂货店卧室玩游戏机）
+        //    a) 差分 BFS 精确检测到 NPC 当前就在未满2心的锁门卧室内（如阿比盖尔在自己或皮埃尔卧室）
         //    b) 或 NPC 正在睡觉 / 尚未到今天第一次日程移动时间（兜底单测或无地图数据场景）
         bool blockedInBedroom = isCurrentlyInLockedBedroom;
         if (!blockedInBedroom &&
@@ -243,8 +244,11 @@ public static class LocationAccessEvaluator
 
         if (blockedInBedroom)
         {
+            string roomName = string.IsNullOrWhiteSpace(lockedBedroomLabel) ? "卧室" : lockedBedroomLabel.Trim();
+            string blockedReason = $"未满2心进不了{roomName}";
+
             if (isSleeping)
-                return new NpcMeetabilityResult(false, "已回卧室休息(需≥2心)", "今日已休息，明天再送", true);
+                return new NpcMeetabilityResult(false, $"已回{roomName}休息(需≥2心)", "今日已休息，明天再送", true);
 
             // 顺着后续日程跳过同样还在卧室里的移动（如 09:00 卧室床->卧室电脑），找到第一个出卧室且建筑开门的节点
             int minTime = !isCurrentlyInLockedBedroom && firstScheduleTimeToday.HasValue
@@ -266,8 +270,7 @@ public static class LocationAccessEvaluator
                     string hint = sameMapHall
                         ? $"{AdvisorRuleEngine.FormatTime(stop.TimeOfDay)}出卧室在{stop.LocationDisplayName}可遇"
                         : $"{AdvisorRuleEngine.FormatTime(stop.TimeOfDay)}去{stop.LocationDisplayName}可遇";
-                    string reason = "未满2心进不了卧室";
-                    return new NpcMeetabilityResult(false, reason, hint, false);
+                    return new NpcMeetabilityResult(false, blockedReason, hint, false);
                 }
             }
 
@@ -275,12 +278,12 @@ public static class LocationAccessEvaluator
             {
                 return new NpcMeetabilityResult(
                     false,
-                    "未满2心进不了卧室",
+                    blockedReason,
                     $"{AdvisorRuleEngine.FormatTime(firstScheduleTimeToday.Value)}出卧室后可遇",
                     false);
             }
 
-            return new NpcMeetabilityResult(false, "未满2心进不了卧室", "今日不出卧室，暂无法见面", true);
+            return new NpcMeetabilityResult(false, blockedReason, "今日不出卧室，暂无法见面", true);
         }
 
         if (nowAccess.CanEnter)
