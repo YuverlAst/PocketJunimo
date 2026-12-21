@@ -2,6 +2,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using PocketJunimo.Core;
 using StardewValley;
+using StardewValley.Menus;
 
 namespace PocketJunimo.UI;
 
@@ -24,12 +25,24 @@ public readonly record struct PhoneChassisLayout(
 /// </summary>
 public static class TextWrapHelper
 {
-    // 星露谷原生像素小图标（Game1.mouseCursors）
+    // 星露谷原生像素小图标（Game1.mouseCursors / Game1.menuTexture）
     private static readonly Rectangle IconSunSrc = new(341, 421, 12, 8);
+    private static readonly Rectangle IconRainSrc = new(365, 421, 12, 8);
+    private static readonly Rectangle IconStormSrc = new(377, 421, 12, 8);
+    private static readonly Rectangle IconSnowSrc = new(389, 421, 12, 8);
     private static readonly Rectangle IconQuestSrc = new(395, 497, 3, 8);
     private static readonly Rectangle IconHeartFullSrc = new(211, 428, 7, 6);
     private static readonly Rectangle IconHeartEmptySrc = new(218, 428, 7, 6);
     private static readonly Rectangle IconStarSrc = new(346, 392, 8, 8);
+    private static readonly Rectangle NativeCloseBtnSrc = new(337, 494, 12, 12);
+    private static readonly Rectangle NativeWoodBoxSrc = new(0, 256, 60, 60);
+    private static readonly Rectangle NativeQuestCardSrc = new(384, 396, 15, 15);
+    private static readonly Rectangle NativeInventorySlotSrc = new(128, 128, 64, 64);
+    private static readonly Rectangle NativeScrollTrackSrc = new(403, 383, 6, 6);
+    private static readonly Rectangle NativeScrollThumbSrc = new(435, 463, 6, 10);
+    private static readonly Rectangle SilverStarSrc = new(338, 400, 8, 8);
+    private static readonly Rectangle GoldStarSrc = new(346, 400, 8, 8);
+    private static readonly Rectangle IridiumStarSrc = new(346, 392, 8, 8);
 
     public static TextBoxMetrics MeasureGameFont(SpriteFont font, string text, float scale)
     {
@@ -242,6 +255,306 @@ public static class TextWrapHelper
             b.Draw(Game1.staminaRect, new Rectangle(rect.X, rect.Y, borderThickness, rect.Height), c);
             b.Draw(Game1.staminaRect, new Rectangle(rect.Right - borderThickness, rect.Y, borderThickness, rect.Height), c);
         }
+    }
+
+    /// <summary>
+    /// 使用星露谷原版背包/菜单 9-slice 木框纹理（Game1.menuTexture）绘制主面板，自动兼容所有 UI 美化 Mod。
+    /// 请在 PointClamp 模式下调用。
+    /// </summary>
+    public static void DrawNativeWoodPanel(SpriteBatch b, Rectangle outer, bool drawShadow = true)
+    {
+        IClickableMenu.drawTextureBox(
+            b,
+            Game1.menuTexture,
+            NativeWoodBoxSrc,
+            outer.X,
+            outer.Y,
+            outer.Width,
+            outer.Height,
+            Color.White,
+            scale: 1f,
+            drawShadow: drawShadow);
+    }
+
+    /// <summary>
+    /// 绘制顶部凸出的星露谷原版木质页签（未选中略暗并略微上收，选中态底部严格落在主木框顶边内，绝不压到正文）。
+    /// 请在 PointClamp 模式下调用。
+    /// </summary>
+    public static void DrawNativeWoodTab(SpriteBatch b, Rectangle tabRect, bool active)
+    {
+        int yOffset = active ? 0 : 4;
+        int drawH = active ? tabRect.Height + 6 : tabRect.Height + 4;
+        Color tint = active ? Color.White : new Color(212, 194, 170);
+        IClickableMenu.drawTextureBox(
+            b,
+            Game1.menuTexture,
+            NativeWoodBoxSrc,
+            tabRect.X,
+            tabRect.Y + yOffset,
+            tabRect.Width,
+            drawH,
+            tint,
+            scale: 0.65f,
+            drawShadow: false);
+    }
+
+    /// <summary>
+    /// 绘制星露谷原生右上角红色像素 X 关闭按钮（Game1.mouseCursors）。
+    /// </summary>
+    public static void DrawNativeCloseButton(SpriteBatch b, Rectangle rect, bool hovered)
+    {
+        float baseScale = Math.Min(rect.Width, rect.Height) / 12f;
+        float scale = hovered ? baseScale * 1.08f : baseScale;
+        float drawSize = 12f * scale;
+        var pos = new Vector2(rect.Center.X - drawSize / 2f, rect.Center.Y - drawSize / 2f);
+        b.Draw(
+            Game1.mouseCursors,
+            pos,
+            NativeCloseBtnSrc,
+            Color.White,
+            0f,
+            Vector2.Zero,
+            scale,
+            SpriteEffects.None,
+            0.96f);
+    }
+
+    /// <summary>
+    /// 使用星露谷原版 QuestLog / ShopMenu 内嵌 9-slice 羊皮纸卡片贴图绘制（自带倒角像素边框，自动适配所有 UI 美化 Mod）。
+    /// </summary>
+    public static void DrawNativeSlotCard(SpriteBatch b, Rectangle rect, Color fillColor, Color borderColor, bool selected)
+    {
+        Color tint = selected ? Color.White : new Color(244, 232, 212);
+        IClickableMenu.drawTextureBox(
+            b,
+            Game1.mouseCursors,
+            NativeQuestCardSrc,
+            rect.X,
+            rect.Y,
+            rect.Width,
+            rect.Height,
+            tint,
+            scale: 3f,
+            drawShadow: false);
+
+        if (selected && rect.Width > 12 && rect.Height > 12)
+        {
+            // 选中态加一层柔和金棕内描边，焦点清晰不刺眼
+            DrawSoftCard(b, new Rectangle(rect.X + 3, rect.Y + 3, rect.Width - 6, rect.Height - 6), Color.Transparent, borderColor * 0.75f, 2);
+        }
+    }
+
+    /// <summary>
+    /// 绘制星露谷原版 NPC 像素头像框（直接读取 npc.Portrait 64x64 头部贴图，兼容原版及 SVE 等所有拓展 NPC）。
+    /// </summary>
+    public static void DrawNpcPortrait(SpriteBatch b, Rectangle bounds, string npcInternalName)
+    {
+        // 原版背包槽/木框底座
+        b.Draw(Game1.menuTexture, bounds, NativeInventorySlotSrc, Color.White);
+        try
+        {
+            var npc = Game1.getCharacterFromName(npcInternalName);
+            var portrait = npc?.Portrait;
+            if (portrait is not null)
+            {
+                var dest = new Rectangle(bounds.X + 4, bounds.Y + 4, Math.Max(8, bounds.Width - 8), Math.Max(8, bounds.Height - 8));
+                b.Draw(portrait, dest, new Rectangle(0, 0, Math.Min(64, portrait.Width), Math.Min(64, portrait.Height)), Color.White);
+            }
+        }
+        catch
+        {
+            // 忽略异常头像
+        }
+    }
+
+    /// <summary>
+    /// 绘制星露谷原版背包同款物品图标槽（含真实 16x16 物品贴图与银/金/铱品质星标）。
+    /// </summary>
+    public static void DrawInventoryItemSlot(SpriteBatch b, Rectangle bounds, string bareItemId, int quality)
+    {
+        b.Draw(Game1.menuTexture, bounds, NativeInventorySlotSrc, Color.White);
+        try
+        {
+            var data = ItemRegistry.GetDataOrErrorItem($"(O){bareItemId}");
+            var tex = data?.GetTexture();
+            if (tex is not null)
+            {
+                var src = data!.GetSourceRect();
+                int pad = Math.Max(4, bounds.Width / 7);
+                var dest = new Rectangle(bounds.X + pad, bounds.Y + pad, bounds.Width - pad * 2, bounds.Height - pad * 2);
+                b.Draw(tex, dest, src, Color.White);
+            }
+
+            if (quality > 0)
+            {
+                Rectangle starSrc = quality switch
+                {
+                    1 => SilverStarSrc,
+                    2 => GoldStarSrc,
+                    _ => IridiumStarSrc
+                };
+                b.Draw(Game1.mouseCursors, new Vector2(bounds.X + 3, bounds.Bottom - 14), starSrc, Color.White, 0f, Vector2.Zero, 1.4f, SpriteEffects.None, 0.96f);
+            }
+        }
+        catch
+        {
+            // 忽略无效物品 ID
+        }
+    }
+
+    /// <summary>
+    /// 在「今日」概览条左侧绘制原版像素天气图标，返回占用的水平宽度。
+    /// </summary>
+    public static int DrawWeatherIcon(SpriteBatch b, int x, int centerY, DayContextSnapshot dayCtx)
+    {
+        Rectangle src = IconSunSrc;
+        Color tint = Color.White;
+        if (dayCtx.IsGreenRainToday)
+        {
+            src = IconRainSrc;
+            tint = new Color(130, 232, 145);
+        }
+        else if (dayCtx.IsLightning)
+        {
+            src = IconStormSrc;
+        }
+        else if (dayCtx.IsRaining)
+        {
+            src = IconRainSrc;
+        }
+        else if (dayCtx.IsSnowing)
+        {
+            src = IconSnowSrc;
+        }
+
+        const float scale = 1.9f;
+        float drawW = src.Width * scale;
+        float drawH = src.Height * scale;
+        b.Draw(Game1.mouseCursors, new Vector2(x, centerY - drawH / 2f), src, tint, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.94f);
+        return (int)Math.Ceiling(drawW);
+    }
+
+    /// <summary>
+    /// 绘制星露谷原版木质滚动条轨道与滑块（替代 4px 灰细线）。
+    /// </summary>
+    public static void DrawNativeWoodenScrollbar(SpriteBatch b, int trackX, int trackY, int trackH, int thumbY, int thumbH)
+    {
+        IClickableMenu.drawTextureBox(
+            b,
+            Game1.mouseCursors,
+            NativeScrollTrackSrc,
+            trackX,
+            trackY,
+            14,
+            Math.Max(24, trackH),
+            Color.White,
+            scale: 2f,
+            drawShadow: false);
+
+        b.Draw(
+            Game1.mouseCursors,
+            new Rectangle(trackX + 2, thumbY, 10, Math.Max(20, thumbH)),
+            NativeScrollThumbSrc,
+            Color.White);
+    }
+
+    /// <summary>
+    /// 在 GMCM 设置页中实时绘制当前所选「外观主题 + 面板布局/停靠位置」的迷你游戏屏幕预览（224x132）。
+    /// </summary>
+    public static void DrawThemeMiniPreview(SpriteBatch b, Vector2 pos, string? presetName, string? panelDock = "center")
+    {
+        var previewTheme = new PhoneTheme();
+        previewTheme.ApplyUserOverrides(presetName ?? "NativeWood", panelDock ?? "center", "Standard", 460);
+
+        int bx = (int)pos.X;
+        int by = (int)pos.Y + 4;
+        const int screenW = 224;
+        const int screenH = 128;
+
+        // 1. 迷你游戏屏幕底框（柔和星露谷草地绿 + 右上角时钟/底部工具栏微示意，一眼看出居中/靠左/靠右效果）
+        var screenFrame = new Rectangle(bx, by, screenW, screenH);
+        DrawSoftCard(b, screenFrame, new Color(96, 140, 74), new Color(56, 84, 44), 2);
+        // 迷你右上角时钟占位
+        b.Draw(Game1.staminaRect, new Rectangle(screenFrame.Right - 32, screenFrame.Y + 6, 26, 14), new Color(214, 168, 102) * 0.65f);
+        // 迷你底部背包栏占位
+        b.Draw(Game1.staminaRect, new Rectangle(screenFrame.Center.X - 44, screenFrame.Bottom - 12, 88, 7), new Color(172, 120, 68) * 0.65f);
+
+        // 2. 根据布局模式（center 居中宽手账 / left 左侧紧凑 / right 右侧紧凑）计算迷你面板位置与宽高
+        string dock = (panelDock ?? "center").Trim().ToLowerInvariant();
+        bool isCenter = dock == "center";
+        int w = isCenter ? 132 : 84;
+        int h = isCenter ? 104 : 108;
+        int x = dock switch
+        {
+            "left" => screenFrame.X + 8,
+            "right" => screenFrame.Right - w - 8,
+            _ => screenFrame.Center.X - w / 2
+        };
+        int y = screenFrame.Center.Y - h / 2 - (isCenter ? 2 : 0);
+
+        if (previewTheme.IsNativeWoodStyle)
+        {
+            const int tabH = 16;
+            var panelRect = new Rectangle(x, y + tabH - 4, w, h - (tabH - 4));
+            int tabW = isCenter ? 22 : 15;
+            for (int i = 1; i < 4; i++)
+                DrawNativeWoodTab(b, new Rectangle(x + 8 + i * (tabW + 2), y, tabW, tabH), active: false);
+            DrawNativeWoodPanel(b, panelRect, drawShadow: false);
+            DrawNativeWoodTab(b, new Rectangle(x + 8, y, tabW, tabH), active: true);
+            DrawNativeCloseButton(b, new Rectangle(panelRect.Right - 16, y + 1, 15, 15), hovered: false);
+
+            int ix = panelRect.X + 10;
+            int iw = Math.Max(20, panelRect.Width - 20);
+            b.Draw(Game1.staminaRect, new Rectangle(ix, panelRect.Y + 14, Math.Min(46, iw), 3), previewTheme.StatusBarText * 0.85f);
+            b.Draw(Game1.staminaRect, new Rectangle(ix, panelRect.Y + 20, iw, 1), previewTheme.CardDivider * 0.75f);
+
+            var card1 = new Rectangle(ix, panelRect.Y + 24, iw, 26);
+            DrawNativeSlotCard(b, card1, previewTheme.CardSelectedBg, previewTheme.SelectedBorder, selected: true);
+            b.Draw(Game1.staminaRect, new Rectangle(card1.X + 6, card1.Y + 7, Math.Min(48, iw - 12), 3), previewTheme.TextTitle);
+            b.Draw(Game1.staminaRect, new Rectangle(card1.X + 6, card1.Y + 14, Math.Max(10, iw - 16), 2), previewTheme.TextPrimary * 0.75f);
+
+            var card2 = new Rectangle(ix, card1.Bottom + 4, iw, 24);
+            DrawNativeSlotCard(b, card2, previewTheme.CardBg, previewTheme.CardBorder, selected: false);
+            b.Draw(Game1.staminaRect, new Rectangle(card2.X + 6, card2.Y + 7, Math.Min(38, iw - 12), 3), previewTheme.TextTitle);
+            b.Draw(Game1.staminaRect, new Rectangle(card2.X + 6, card2.Y + 14, Math.Max(10, iw - 20), 2), previewTheme.TextPrimary * 0.75f);
+            return;
+        }
+
+        // 手机风迷你预览
+        var outer = new Rectangle(x, y, w, h);
+        DrawPixelRoundedRect(b, outer, previewTheme.ShellBody, previewTheme.ShellOutline);
+        b.Draw(Game1.staminaRect, new Rectangle(outer.Center.X - 10, outer.Y + 3, 20, 2), previewTheme.ShellOutline);
+
+        var screen = new Rectangle(outer.X + 5, outer.Y + 9, outer.Width - 10, outer.Height - 20);
+        b.Draw(Game1.staminaRect, new Rectangle(screen.X - 1, screen.Y - 1, screen.Width + 2, screen.Height + 2), previewTheme.ScreenBezel);
+        b.Draw(Game1.staminaRect, screen, previewTheme.ScreenBg);
+
+        var status = new Rectangle(screen.X, screen.Y, screen.Width, 11);
+        b.Draw(Game1.staminaRect, status, previewTheme.StatusBarBg);
+        b.Draw(Game1.staminaRect, new Rectangle(status.X + 4, status.Y + 4, Math.Min(28, status.Width - 18), 3), previewTheme.StatusBarText * 0.9f);
+        b.Draw(Game1.staminaRect, new Rectangle(status.Right - 11, status.Y + 3, 7, 4), new Color(84, 196, 108));
+
+        int cx = screen.X + 4;
+        int cw = Math.Max(16, screen.Width - 8);
+        var pCard1 = new Rectangle(cx, status.Bottom + 4, cw, 23);
+        DrawSoftCard(b, pCard1, previewTheme.CardSelectedBg, previewTheme.SelectedBorder, 1);
+        b.Draw(Game1.staminaRect, new Rectangle(pCard1.X + 1, pCard1.Y + 1, 2, pCard1.Height - 2), previewTheme.AccentGreen);
+        b.Draw(Game1.staminaRect, new Rectangle(pCard1.X + 5, pCard1.Y + 5, Math.Min(36, cw - 10), 3), previewTheme.AccentGreen);
+        b.Draw(Game1.staminaRect, new Rectangle(pCard1.X + 5, pCard1.Y + 12, Math.Max(8, cw - 12), 2), previewTheme.TextPrimary * 0.7f);
+
+        var pCard2 = new Rectangle(cx, pCard1.Bottom + 4, cw, 22);
+        DrawSoftCard(b, pCard2, previewTheme.CardBg, previewTheme.CardBorder, 1);
+        b.Draw(Game1.staminaRect, new Rectangle(pCard2.X + 1, pCard2.Y + 1, 2, pCard2.Height - 2), previewTheme.AccentBlue);
+        b.Draw(Game1.staminaRect, new Rectangle(pCard2.X + 5, pCard2.Y + 5, Math.Min(30, cw - 10), 3), previewTheme.AccentBlue);
+        b.Draw(Game1.staminaRect, new Rectangle(pCard2.X + 5, pCard2.Y + 12, Math.Max(8, cw - 14), 2), previewTheme.TextPrimary * 0.7f);
+
+        var tabs = new Rectangle(screen.X, screen.Bottom - 11, screen.Width, 11);
+        b.Draw(Game1.staminaRect, tabs, previewTheme.TabBarBg);
+        b.Draw(Game1.staminaRect, new Rectangle(tabs.X, tabs.Y, tabs.Width / 4, tabs.Height), previewTheme.TabActiveBg);
+        b.Draw(Game1.staminaRect, new Rectangle(tabs.X, tabs.Y, tabs.Width / 4, 2), previewTheme.AccentGreen);
+
+        var home = new Rectangle(outer.Center.X - 10, outer.Bottom - 8, 20, 5);
+        DrawPixelRoundedRect(b, home, Color.Lerp(previewTheme.ShellBody, previewTheme.ShellHighlight, 0.45f), previewTheme.ShellOutline);
     }
 
     public static void DrawLaidOutBlock(

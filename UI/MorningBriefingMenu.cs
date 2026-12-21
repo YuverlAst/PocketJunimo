@@ -68,9 +68,11 @@ public sealed class MorningBriefingMenu : IClickableMenu
         this.width = Math.Min(m.BriefingWidth, vw - 48);
         this.height = Math.Min(m.BriefingMaxHeight + 80, vh - 64);
         int marginX = Math.Max(16, m.PanelMarginX);
-        this.xPositionOnScreen = string.Equals(m.PanelDock, "right", StringComparison.OrdinalIgnoreCase)
-            ? Math.Max(24, vw - this.width - marginX)
-            : marginX;
+        this.xPositionOnScreen = string.Equals(m.PanelDock, "center", StringComparison.OrdinalIgnoreCase)
+            ? Math.Max(24, (vw - this.width) / 2)
+            : (string.Equals(m.PanelDock, "right", StringComparison.OrdinalIgnoreCase)
+                ? Math.Max(24, vw - this.width - marginX)
+                : marginX);
         this.yPositionOnScreen = Math.Max(32, (vh - this.height) / 2);
 
         UpdateButtons();
@@ -78,11 +80,13 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
     private void UpdateButtons()
     {
-        int innerLeft = this.xPositionOnScreen + 22;
-        int innerW = this.width - 44;
-        int btnH = 34;
-        int btnY = this.yPositionOnScreen + this.height - 32 - btnH - 10;
-        int gap = 10;
+        int sideMargin = 22;
+        int innerLeft = this.xPositionOnScreen + sideMargin;
+        int innerW = this.width - sideMargin * 2;
+        int btnH = 36;
+        int bottomChrome = _theme.IsNativeWoodStyle ? 18 : 32;
+        int btnY = this.yPositionOnScreen + this.height - bottomChrome - btnH - 8;
+        int gap = 12;
         int halfW = (innerW - gap) / 2;
         _openButton = new Rectangle(innerLeft, btnY, halfW, btnH);
         _closeButton = new Rectangle(innerLeft + halfW + gap, btnY, halfW, btnH);
@@ -331,8 +335,9 @@ public sealed class MorningBriefingMenu : IClickableMenu
             weatherLuck += $"  |  {_dayCtx.FestivalName}";
         var wlLines = CardLayoutEngine.WrapText(weatherLuck, m.BodyScale, innerW, Measure);
 
-        // 26(额头) + 32(状态栏) + 10(上边距)
-        int cursorOffset = 68 + wlLines.Count * subLineH + 10;
+        // 顶部留白：原生木框(58) vs 像素手机(26额头 + 32状态栏 + 10上边距)
+        int topHeaderOffset = _theme.IsNativeWoodStyle ? 58 : 68;
+        int cursorOffset = topHeaderOffset + wlLines.Count * subLineH + 10;
 
         foreach (var tip in _tips.Take(2))
         {
@@ -392,7 +397,7 @@ public sealed class MorningBriefingMenu : IClickableMenu
             cursorOffset += npcBlockH + 8;
         }
 
-        int desiredHeight = Math.Min(cursorOffset + 82, Game1.uiViewport.Height - 48);
+        int desiredHeight = Math.Min(cursorOffset + (_theme.IsNativeWoodStyle ? 70 : 82), Game1.uiViewport.Height - 48);
         if (this.height != desiredHeight)
         {
             this.height = desiredHeight;
@@ -401,24 +406,39 @@ public sealed class MorningBriefingMenu : IClickableMenu
         }
 
         var outer = new Rectangle(this.xPositionOnScreen, this.yPositionOnScreen, this.width, this.height);
-        var chassis = TextWrapHelper.DrawPixelPhoneChassis(b, outer, _dayCtx, _theme, _homeHovered);
-        _homeButton = chassis.HomeButtonRect;
+        Rectangle statusBarRect;
+        if (_theme.IsNativeWoodStyle)
+        {
+            TextWrapHelper.DrawNativeWoodPanel(b, outer, drawShadow: true);
+            _homeButton = Rectangle.Empty;
+            statusBarRect = new Rectangle(outer.X + 22, outer.Y + 18, outer.Width - 44, 26);
+        }
+        else
+        {
+            var chassis = TextWrapHelper.DrawPixelPhoneChassis(b, outer, _dayCtx, _theme, _homeHovered);
+            _homeButton = chassis.HomeButtonRect;
+            statusBarRect = chassis.StatusBarRect;
+        }
 
         // 底部双按钮像素底座
         TextWrapHelper.DrawSoftCard(b, _openButton, _focusedButton == 0 ? _theme.AccentGreen : Color.Lerp(_theme.AccentGreen, Color.White, 0.15f), _focusedButton == 0 ? _theme.SelectedBorder : _theme.AccentGreen, _focusedButton == 0 ? 2 : 1);
-        TextWrapHelper.DrawSoftCard(b, _closeButton, _focusedButton == 1 ? _theme.CardSelectedBg : Color.White, _focusedButton == 1 ? _theme.SelectedBorder : _theme.CardBorder, _focusedButton == 1 ? 2 : 1);
+        TextWrapHelper.DrawSoftCard(b, _closeButton, _focusedButton == 1 ? _theme.CardSelectedBg : (_theme.IsNativeWoodStyle ? _theme.CardBg : Color.White), _focusedButton == 1 ? _theme.SelectedBorder : _theme.CardBorder, _focusedButton == 1 ? 2 : 1);
 
         // 切换平滑采样绘制缩放中文字体
         b.End();
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
 
-        // 1. 状态栏标题
+        // 1. 状态栏标题（原生木框模式与下方天气栏统一左对齐与字号）
         string statusTitle = $"晨间推送 · {AdvisorRuleEngine.FormatSeasonZh(_dayCtx.Season)}{_dayCtx.DayOfMonth}日";
-        var stSz = TextWrapHelper.MeasureGameFont(font, statusTitle, m.CaptionScale);
-        TextWrapHelper.DrawScaledText(b, font, statusTitle, new Vector2(chassis.StatusBarRect.X + 8, chassis.StatusBarRect.Center.Y - stSz.Height / 2f), _theme.StatusBarText, m.CaptionScale);
+        float titleScale = _theme.IsNativeWoodStyle ? m.BodyScale : m.CaptionScale;
+        var stSz = TextWrapHelper.MeasureGameFont(font, statusTitle, titleScale);
+        int titleX = _theme.IsNativeWoodStyle ? statusBarRect.X : statusBarRect.X + 8;
+        TextWrapHelper.DrawScaledText(b, font, statusTitle, new Vector2(titleX, statusBarRect.Center.Y - stSz.Height / 2f), _theme.StatusBarText, titleScale);
+        if (_theme.IsNativeWoodStyle)
+            b.Draw(Game1.staminaRect, new Rectangle(statusBarRect.X, statusBarRect.Bottom + 3, statusBarRect.Width, 1), _theme.CardDivider * 0.75f);
 
         int contentX = outer.X + 22;
-        int curY = chassis.StatusBarRect.Bottom + 8;
+        int curY = statusBarRect.Bottom + 10;
 
         // 2. 天气与运势
         foreach (string line in wlLines)
@@ -436,10 +456,21 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
             var cardRect = new Rectangle(contentX, outer.Y + laid.CardBounds.Y, innerW, laid.CardBounds.Height);
             Color cardAccent = isAlert ? _theme.AccentAlert : _theme.AccentGreen;
-            TextWrapHelper.DrawSoftCard(b, cardRect, _theme.CardBg, isAlert ? _theme.AccentAlert : _theme.CardBorder, 1);
-            b.Draw(Game1.staminaRect, new Rectangle(cardRect.X + 1, cardRect.Y + 1, 3, Math.Max(4, cardRect.Height - 2)), cardAccent * 0.85f);
+            if (_theme.IsNativeWoodStyle)
+            {
+                b.End();
+                b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
+                TextWrapHelper.DrawNativeSlotCard(b, cardRect, _theme.CardBg, isAlert ? _theme.AccentAlert : _theme.CardBorder, selected: false);
+                b.End();
+                b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
+            }
+            else
+            {
+                TextWrapHelper.DrawSoftCard(b, cardRect, _theme.CardBg, isAlert ? _theme.AccentAlert : _theme.CardBorder, 1);
+                b.Draw(Game1.staminaRect, new Rectangle(cardRect.X + 1, cardRect.Y + 1, 3, Math.Max(4, cardRect.Height - 2)), cardAccent * 0.85f);
+            }
 
-            DrawOffsetBlock(b, font, laid.TitleBlock, contentX, outer.Y, cardAccent);
+            DrawOffsetBlock(b, font, laid.TitleBlock, contentX, outer.Y, _theme.IsNativeWoodStyle ? (isAlert ? _theme.AccentAlert : _theme.TextTitle) : cardAccent);
             foreach (var body in laid.BodyBlocks)
                 DrawOffsetBlock(b, font, body, contentX, outer.Y, _theme.TextPrimary);
         }

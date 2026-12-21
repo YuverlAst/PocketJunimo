@@ -787,6 +787,22 @@ public sealed class AdvisorCoreTests
     }
 
     [Fact]
+    public void FormatNpcSocialStatus_ShowsDailyTalkWeeklyGiftQuotaAndUpcomingBirthday()
+    {
+        var untalked = new NpcProfile { TalkedToToday = false, GiftsThisWeek = 0, CanGiftToday = true, DaysUntilBirthday = 3 };
+        Assert.Equal("今日未聊 | 本周送礼 0/2(今日可送) | 距生日3天", AdvisorRuleEngine.FormatNpcSocialStatus(untalked));
+
+        var giftedToday = new NpcProfile { TalkedToToday = true, GiftedToday = true, GiftsThisWeek = 1, CanGiftToday = false };
+        Assert.Equal("今日已聊 | 本周送礼 1/2(今日已送)", AdvisorRuleEngine.FormatNpcSocialStatus(giftedToday));
+
+        var weeklyFull = new NpcProfile { TalkedToToday = true, GiftedToday = false, GiftsThisWeek = 2, CanGiftToday = false };
+        Assert.Equal("今日已聊 | 本周送礼 2/2(已满)", AdvisorRuleEngine.FormatNpcSocialStatus(weeklyFull));
+
+        var birthday = new NpcProfile { TalkedToToday = false, IsBirthdayToday = true, GiftedToday = false, GiftsThisWeek = 2, CanGiftToday = true };
+        Assert.Equal("今日未聊 | 今日生日(可加送礼物)", AdvisorRuleEngine.FormatNpcSocialStatus(birthday));
+    }
+
+    [Fact]
     public void FormatCompactSchedule_DeduplicatesConsecutiveSameLocationsButKeepsBedroomTransitions()
     {
         // 连续同地点（如广场->广场、镇长庄园->镇长庄园）自动合并

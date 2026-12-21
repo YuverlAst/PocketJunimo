@@ -392,6 +392,39 @@ public sealed class AdvisorRuleEngine
         return diff;
     }
 
+    /// <summary>
+    /// 格式化 NPC 今日聊天与本周送礼额度状态，用于人物卡片顶部一目了然地查看进度。
+    /// </summary>
+    public static string FormatNpcSocialStatus(NpcProfile npc)
+    {
+        string talkText = npc.TalkedToToday ? "今日已聊" : "今日未聊";
+        int clampedWeek = Math.Clamp(npc.GiftsThisWeek, 0, 2);
+        string giftText;
+        if (npc.IsBirthdayToday)
+        {
+            giftText = npc.GiftedToday
+                ? "今日生日(已送礼)"
+                : "今日生日(可加送礼物)";
+        }
+        else if (npc.GiftedToday)
+        {
+            giftText = $"本周送礼 {clampedWeek}/2(今日已送)";
+        }
+        else if (clampedWeek >= 2)
+        {
+            giftText = "本周送礼 2/2(已满)";
+        }
+        else
+        {
+            giftText = $"本周送礼 {clampedWeek}/2(今日可送)";
+        }
+
+        string bdayHint = !npc.IsBirthdayToday && npc.DaysUntilBirthday is >= 1 and <= 7
+            ? $" | 距生日{npc.DaysUntilBirthday}天"
+            : "";
+        return $"{talkText} | {giftText}{bdayHint}";
+    }
+
     private static int SeasonToIndex(string? season) => season?.Trim().ToLowerInvariant() switch
     {
         "spring" => 0,

@@ -11,19 +11,60 @@ public sealed class CornerPhoneBadge
 {
     public Rectangle Bounds { get; private set; }
 
-    public void UpdateBounds()
+    public void UpdateBounds(bool isNativeWood = false)
     {
         int vh = Game1.uiViewport.Height;
-        this.Bounds = new Rectangle(16, Math.Max(16, vh - 68), 40, 52);
+        this.Bounds = isNativeWood
+            ? new Rectangle(16, Math.Max(16, vh - 64), 48, 48)
+            : new Rectangle(16, Math.Max(16, vh - 68), 40, 52);
     }
 
     public bool ContainsPoint(int x, int y) => this.Bounds.Contains(x, y);
 
     public void Draw(SpriteBatch b, bool hasSpecialAlert, PhoneTheme theme)
     {
-        UpdateBounds();
+        UpdateBounds(theme.IsNativeWoodStyle);
         var rect = this.Bounds;
         bool hovered = rect.Contains(Game1.getMouseX(ui_scale: true), Game1.getMouseY(ui_scale: true));
+
+        if (theme.IsNativeWoodStyle)
+        {
+            // 原版手账风格：背包木框槽 + 星露谷原生像素星标，自动适配所有 UI 美化 Mod
+            Color slotTint = hovered ? Color.White : new Color(242, 234, 222);
+            b.Draw(Game1.menuTexture, rect, new Rectangle(128, 128, 64, 64), slotTint);
+
+            float starScale = hovered ? 3.2f : 2.9f;
+            float starSize = 8f * starScale;
+            b.Draw(
+                Game1.mouseCursors,
+                new Vector2(rect.Center.X - starSize / 2f, rect.Center.Y - starSize / 2f),
+                new Rectangle(346, 392, 8, 8),
+                Color.White,
+                0f,
+                Vector2.Zero,
+                starScale,
+                SpriteEffects.None,
+                0.94f);
+
+            if (hasSpecialAlert)
+                TextWrapHelper.DrawAlertExclamation(b, rect.Right - 6, rect.Y - 4);
+
+            if (hovered)
+            {
+                string tip = "随身祝尼魔 (F2 / 右摇杆 / LB+Y)";
+                float scale = theme.Metrics.CaptionScale;
+                var sz = TextWrapHelper.MeasureGameFont(Game1.smallFont, tip, scale);
+                var tipRect = new Rectangle(rect.Right + 10, rect.Y + 6, (int)Math.Ceiling(sz.Width) + 24, (int)Math.Ceiling(sz.Height) + 16);
+                TextWrapHelper.DrawNativeSlotCard(b, tipRect, theme.CardBg, theme.CardBorder, selected: true);
+
+                b.End();
+                b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
+                TextWrapHelper.DrawScaledText(b, Game1.smallFont, tip, new Vector2(tipRect.X + 12, tipRect.Center.Y - sz.Height / 2f), theme.TextTitle, scale);
+                b.End();
+                b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
+            }
+            return;
+        }
 
         // 投影 + 右侧极小侧键凸起
         b.Draw(Game1.staminaRect, new Rectangle(rect.X + 3, rect.Y + 3, rect.Width, rect.Height), Color.Black * 0.25f);

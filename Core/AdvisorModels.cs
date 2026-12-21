@@ -151,6 +151,10 @@ public sealed class NpcProfile
     /// <summary>距下次生日天数（0=今日生日，1~7=近期生日，-1=未设置或无需关注）。</summary>
     public int DaysUntilBirthday { get; set; } = -1;
     public bool CanGiftToday { get; set; } = true;
+    /// <summary>今天是否已经和该 NPC 聊过天（每天 +20 好感，避免漏聊）。</summary>
+    public bool TalkedToToday { get; set; }
+    /// <summary>今天是否已经送过礼。</summary>
+    public bool GiftedToday { get; set; }
     /// <summary>本周已送礼次数（0~2，每周日重置）。</summary>
     public int GiftsThisWeek { get; set; }
     public string CurrentLocationInternalName { get; set; } = "";

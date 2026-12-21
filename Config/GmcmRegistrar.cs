@@ -1,3 +1,4 @@
+using PocketJunimo.UI;
 using StardewModdingAPI;
 
 namespace PocketJunimo.Config;
@@ -95,34 +96,74 @@ public static class GmcmRegistrar
 
         gmcm.AddSectionTitle(manifest, () => "外观与排版（保存即生效，无需手动改文件）");
 
+        string livePreviewPreset = PhoneTheme.NormalizePresetName(getConfig().UiThemePreset);
+        string livePreviewDock = getConfig().UiPanelDock;
+        gmcm.OnFieldChanged(manifest, (fieldId, newValue) =>
+        {
+            if (string.Equals(fieldId, "UiThemePreset", StringComparison.Ordinal) && newValue is string s)
+                livePreviewPreset = s;
+            else if (string.Equals(fieldId, "UiPanelDock", StringComparison.Ordinal) && newValue is string d)
+                livePreviewDock = d;
+        });
+
         gmcm.AddTextOption(
             mod: manifest,
-            getValue: () => getConfig().UiThemePreset,
-            setValue: val => getConfig().UiThemePreset = val,
-            name: () => "机身与配色主题",
-            tooltip: () => "一键切换手机外壳与文字配色；选「自定义」则读取 assets/theme.json。",
-            allowedValues: new[] { "SteelBlue", "Charcoal", "SilverLight", "WarmWood", "Custom" },
+            getValue: () => PhoneTheme.NormalizePresetName(getConfig().UiThemePreset),
+            setValue: val =>
+            {
+                getConfig().UiThemePreset = val;
+                livePreviewPreset = val;
+            },
+            name: () => "外观主题",
+            tooltip: () => "精简为 3 套风格鲜明的内置主题：「原版手账」自动适配所有 UI 美化 Mod；喜欢掌机风可选「钢蓝手机」或「浅银手机」。",
+            allowedValues: new[] { "NativeWood", "SteelBlue", "SilverLight", "Custom" },
             formatAllowedValue: val => val switch
             {
-                "SteelBlue" => "钢蓝金属（默认推荐）",
-                "Charcoal" => "复古炭灰",
-                "SilverLight" => "浅银护眼",
-                "WarmWood" => "星露暖木",
+                "NativeWood" => "原版手账（默认·自动适配UI美化）",
+                "SteelBlue" => "钢蓝手机（经典暗壳）",
+                "SilverLight" => "浅银手机（清爽亮壳）",
                 "Custom" => "自定义（读取 theme.json）",
                 _ => val
-            }
+            },
+            fieldId: "UiThemePreset"
         );
 
         gmcm.AddTextOption(
             mod: manifest,
             getValue: () => getConfig().UiPanelDock,
-            setValue: val => getConfig().UiPanelDock = val,
-            name: () => "手机停靠位置",
-            tooltip: () => "默认停靠屏幕左侧，避开星露谷原版右上角时钟与右下角体力条。",
-            allowedValues: new[] { "left", "right" },
-            formatAllowedValue: val => val.Equals("right", StringComparison.OrdinalIgnoreCase)
-                ? "屏幕右侧"
-                : "屏幕左侧（推荐）"
+            setValue: val =>
+            {
+                getConfig().UiPanelDock = val;
+                livePreviewDock = val;
+            },
+            name: () => "面板布局与停靠位置",
+            tooltip: () => "「居中宽手账」类似原版暂停菜单，横向舒展；「左侧/右侧紧凑」不挡农场视野，方便随时查阅。",
+            allowedValues: new[] { "center", "left", "right" },
+            formatAllowedValue: val => val.ToLowerInvariant() switch
+            {
+                "center" => "居中宽手账（默认推荐）",
+                "right" => "屏幕右侧紧凑",
+                _ => "屏幕左侧紧凑"
+            },
+            fieldId: "UiPanelDock"
+        );
+
+        gmcm.AddComplexOption(
+            mod: manifest,
+            name: () => "外观与布局实时预览",
+            tooltip: () => "切换上方「外观主题」或「面板布局与停靠位置」时，实时预览在游戏画面中的位置、宽度与风格。",
+            draw: (b, pos) => TextWrapHelper.DrawThemeMiniPreview(b, pos, livePreviewPreset, livePreviewDock),
+            beforeMenuOpened: () =>
+            {
+                livePreviewPreset = PhoneTheme.NormalizePresetName(getConfig().UiThemePreset);
+                livePreviewDock = getConfig().UiPanelDock;
+            },
+            afterReset: () =>
+            {
+                livePreviewPreset = PhoneTheme.NormalizePresetName(getConfig().UiThemePreset);
+                livePreviewDock = getConfig().UiPanelDock;
+            },
+            height: () => 136
         );
 
         gmcm.AddTextOption(

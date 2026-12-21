@@ -193,10 +193,11 @@ public sealed class LayoutAndConfigTests
     }
 
     [Theory]
+    [InlineData("NativeWood")]
     [InlineData("SteelBlue")]
-    [InlineData("Charcoal")]
     [InlineData("SilverLight")]
     [InlineData("WarmWood")]
+    [InlineData("Charcoal")]
     public void ThemePresets_ContainCompleteValidHexPalettes(string presetName)
     {
         var palette = PhoneTheme.GetPresetPalette(presetName);
@@ -211,6 +212,17 @@ public sealed class LayoutAndConfigTests
             Assert.StartsWith("#", kv.Value);
             Assert.Equal(7, kv.Value.Length);
         }
+    }
+
+    [Fact]
+    public void ThemePresets_NativeWoodEnablesNativeWoodStyleFlag()
+    {
+        Assert.True(PhoneTheme.IsNativeWoodPreset("NativeWood"));
+        Assert.True(PhoneTheme.IsNativeWoodPreset(" nativewood "));
+        Assert.True(PhoneTheme.IsNativeWoodPreset("WarmWood")); // 旧配置自动平滑迁移到原版手账
+        Assert.Equal("SteelBlue", PhoneTheme.NormalizePresetName("Charcoal")); // 旧配置自动迁移
+        Assert.False(PhoneTheme.IsNativeWoodPreset("SteelBlue"));
+        Assert.False(PhoneTheme.IsNativeWoodPreset("SilverLight"));
     }
 
     [Fact]
@@ -230,5 +242,51 @@ public sealed class LayoutAndConfigTests
         Assert.True(shrunk < 0.84f);
         float fittedWidth = 190f * (shrunk / 0.84f);
         Assert.True(fittedWidth <= 152 - 12 + 0.01f);
+    }
+
+    [Fact]
+    public void CardLayoutEngine_PortraitAndItemSlotsNeverOverlapTitleOrOverflowCard()
+    {
+        var metrics = new ThemeMetrics();
+        var spec = new CardSpec
+        {
+            Title = "阿比盖尔",
+            PortraitNpcInternalName = "Abigail",
+            FriendshipHearts = 4,
+            ActionButtonLabel = "已关注",
+            ItemIcons = new List<ItemIconSpec>
+            {
+                new("66", 0, 2),
+                new("220", 0, 1),
+                new("276", 2, 1),
+                new("226", 0, 1),
+                new("62", 0, 1),
+                new("60", 0, 1)
+            },
+            BodyBlocks = new List<TextBlockSpec>
+            {
+                new() { Text = "今日日程：09:00 皮埃尔杂货店(阿比盖尔卧室) -> 13:00 煤矿森林", Scale = metrics.BodyScale }
+            }
+        };
+
+        var layout = CardLayoutEngine.LayoutCard(spec, 20, 40, 420, metrics, SimulateStardewChineseFont);
+
+        Assert.NotNull(layout.PortraitBounds);
+        Assert.NotNull(layout.HeartRowBounds);
+        Assert.NotNull(layout.ActionButtonBounds);
+        Assert.Equal(6, layout.ItemSlots.Count);
+
+        // 标题与红心必须位于头像右侧，绝不重叠
+        Assert.True(layout.TitleBlock.Bounds.X >= layout.PortraitBounds!.Value.Right + 8);
+        Assert.True(layout.HeartRowBounds!.Value.X >= layout.PortraitBounds.Value.Right + 8);
+        // 物品槽位位于头像与红心下方，且全部在卡片宽度内
+        foreach (var slot in layout.ItemSlots)
+        {
+            Assert.True(slot.Bounds.Y >= layout.PortraitBounds.Value.Bottom);
+            Assert.True(slot.Bounds.Right <= layout.CardBounds.Right - metrics.CardPaddingX);
+        }
+        // 正文位于物品槽位下方且不超出卡片底边
+        Assert.True(layout.BodyBlocks[0].Bounds.Y >= layout.ItemSlots[^1].Bounds.Bottom);
+        Assert.True(layout.BodyBlocks[0].Bounds.Bottom <= layout.CardBounds.Bottom - metrics.CardPaddingY);
     }
 }

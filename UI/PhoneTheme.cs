@@ -22,10 +22,10 @@ public sealed class ThemeMetrics
     [JsonPropertyName("bodyScale")] public float BodyScale { get; set; } = 0.82f;
     [JsonPropertyName("captionScale")] public float CaptionScale { get; set; } = 0.74f;
     [JsonPropertyName("lineSpacing")] public int LineSpacing { get; set; } = 5;
-    [JsonPropertyName("blockGap")] public int BlockGap { get; set; } = 6;
-    [JsonPropertyName("cardPaddingX")] public int CardPaddingX { get; set; } = 12;
-    [JsonPropertyName("cardPaddingY")] public int CardPaddingY { get; set; } = 9;
-    [JsonPropertyName("cardGap")] public int CardGap { get; set; } = 8;
+    [JsonPropertyName("blockGap")] public int BlockGap { get; set; } = 8;
+    [JsonPropertyName("cardPaddingX")] public int CardPaddingX { get; set; } = 14;
+    [JsonPropertyName("cardPaddingY")] public int CardPaddingY { get; set; } = 11;
+    [JsonPropertyName("cardGap")] public int CardGap { get; set; } = 10;
     [JsonPropertyName("colors")] public Dictionary<string, string> Colors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
@@ -35,6 +35,8 @@ public sealed class ThemeMetrics
 public sealed class PhoneTheme
 {
     public ThemeMetrics Metrics { get; private set; } = new();
+    /// <summary>是否启用星露谷原生背包/菜单木框风格（使用 Game1.menuTexture 9-slice 绘制，自动继承 UI 美化 Mod）。</summary>
+    public bool IsNativeWoodStyle { get; private set; }
 
     public Color ShellBody => GetColor("shellBody", new Color(78, 92, 114));
     public Color ShellOutline => GetColor("shellOutline", new Color(35, 43, 56));
@@ -109,7 +111,8 @@ public sealed class PhoneTheme
     {
         if (!string.IsNullOrWhiteSpace(panelDock) &&
             (panelDock.Equals("left", StringComparison.OrdinalIgnoreCase) ||
-             panelDock.Equals("right", StringComparison.OrdinalIgnoreCase)))
+             panelDock.Equals("right", StringComparison.OrdinalIgnoreCase) ||
+             panelDock.Equals("center", StringComparison.OrdinalIgnoreCase)))
         {
             Metrics.PanelDock = panelDock.ToLowerInvariant();
         }
@@ -124,29 +127,43 @@ public sealed class PhoneTheme
         {
             case "compact":
                 Metrics.HeaderScale = 0.74f;
-                Metrics.TabScale = 0.74f;
+                Metrics.TabScale = 0.72f;
                 Metrics.TitleScale = 0.78f;
-                Metrics.BodyScale = 0.74f;
+                Metrics.BodyScale = 0.73f;
                 Metrics.CaptionScale = 0.68f;
                 Metrics.LineSpacing = 4;
+                Metrics.BlockGap = 6;
+                Metrics.CardPaddingX = 12;
+                Metrics.CardPaddingY = 9;
+                Metrics.CardGap = 8;
                 break;
             case "large":
                 Metrics.HeaderScale = 0.82f;
-                Metrics.TabScale = 0.82f;
+                Metrics.TabScale = 0.80f;
                 Metrics.TitleScale = 0.90f;
-                Metrics.BodyScale = 0.86f;
+                Metrics.BodyScale = 0.84f;
                 Metrics.CaptionScale = 0.78f;
                 Metrics.LineSpacing = 6;
+                Metrics.BlockGap = 9;
+                Metrics.CardPaddingX = 16;
+                Metrics.CardPaddingY = 12;
+                Metrics.CardGap = 11;
                 break;
             case "standard":
                 Metrics.HeaderScale = 0.78f;
-                Metrics.TabScale = 0.78f;
+                Metrics.TabScale = 0.76f;
                 Metrics.TitleScale = 0.84f;
-                Metrics.BodyScale = 0.80f;
+                Metrics.BodyScale = 0.78f;
                 Metrics.CaptionScale = 0.72f;
                 Metrics.LineSpacing = 5;
+                Metrics.BlockGap = 8;
+                Metrics.CardPaddingX = 14;
+                Metrics.CardPaddingY = 11;
+                Metrics.CardGap = 10;
                 break;
         }
+
+        IsNativeWoodStyle = IsNativeWoodPreset(themePreset);
 
         var presetColors = GetPresetPalette(themePreset);
         if (presetColors is not null)
@@ -157,9 +174,24 @@ public sealed class PhoneTheme
         }
     }
 
-    public static IReadOnlyDictionary<string, string>? GetPresetPalette(string? themePreset)
+    public static string NormalizePresetName(string? themePreset)
     {
         return (themePreset ?? "").Trim().ToLowerInvariant() switch
+        {
+            "nativewood" or "warmwood" => "NativeWood",
+            "steelblue" or "charcoal" => "SteelBlue",
+            "silverlight" => "SilverLight",
+            "custom" => "Custom",
+            _ => "NativeWood"
+        };
+    }
+
+    public static bool IsNativeWoodPreset(string? themePreset)
+        => string.Equals(NormalizePresetName(themePreset), "NativeWood", StringComparison.OrdinalIgnoreCase);
+
+    public static IReadOnlyDictionary<string, string>? GetPresetPalette(string? themePreset)
+    {
+        return NormalizePresetName(themePreset).ToLowerInvariant() switch
         {
             "steelblue" => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -182,33 +214,6 @@ public sealed class PhoneTheme
                 ["textTitle"] = "#264B63",
                 ["textPrimary"] = "#4A4640",
                 ["textMuted"] = "#7B766C",
-                ["accentGreen"] = "#267A4B",
-                ["accentBlue"] = "#286A9E",
-                ["accentAlert"] = "#C84637",
-                ["accentGold"] = "#B57214",
-                ["accentPurple"] = "#634B9E"
-            },
-            "charcoal" => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["shellBody"] = "#343A46",
-                ["shellOutline"] = "#181C24",
-                ["shellHighlight"] = "#5A6378",
-                ["screenBezel"] = "#212630",
-                ["statusBarBg"] = "#282E3A",
-                ["statusBarText"] = "#EDF1F8",
-                ["screenBg"] = "#F4F2EB",
-                ["cardBg"] = "#FFFFFF",
-                ["cardSelectedBg"] = "#FDF6E3",
-                ["cardBorder"] = "#DDD7C9",
-                ["cardDivider"] = "#E4DFD2",
-                ["tabBarBg"] = "#EAE6DC",
-                ["tabActiveBg"] = "#FFFFFF",
-                ["tabInactiveBg"] = "#EAE6DC",
-                ["tabBorder"] = "#C9C3B4",
-                ["selectedBorder"] = "#CF8A2A",
-                ["textTitle"] = "#264B63",
-                ["textPrimary"] = "#46433E",
-                ["textMuted"] = "#78736A",
                 ["accentGreen"] = "#267A4B",
                 ["accentBlue"] = "#286A9E",
                 ["accentAlert"] = "#C84637",
@@ -242,32 +247,32 @@ public sealed class PhoneTheme
                 ["accentGold"] = "#B87314",
                 ["accentPurple"] = "#664BA6"
             },
-            "warmwood" => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            "nativewood" => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                ["shellBody"] = "#8C6342",
-                ["shellOutline"] = "#4A311D",
-                ["shellHighlight"] = "#B88B63",
-                ["screenBezel"] = "#5E4028",
-                ["statusBarBg"] = "#6B4A2E",
-                ["statusBarText"] = "#FFF7EA",
-                ["screenBg"] = "#F7F1E3",
-                ["cardBg"] = "#FFFDF7",
-                ["cardSelectedBg"] = "#FFF4D6",
-                ["cardBorder"] = "#DFCFAF",
-                ["cardDivider"] = "#E8DBBF",
-                ["tabBarBg"] = "#EFE5CE",
-                ["tabActiveBg"] = "#FFFDF7",
-                ["tabInactiveBg"] = "#EFE5CE",
-                ["tabBorder"] = "#D2BE98",
-                ["selectedBorder"] = "#C97D1E",
-                ["textTitle"] = "#6A3E1D",
-                ["textPrimary"] = "#4E4135",
-                ["textMuted"] = "#837261",
-                ["accentGreen"] = "#2F7845",
-                ["accentBlue"] = "#2D6996",
-                ["accentAlert"] = "#C24432",
-                ["accentGold"] = "#B06D14",
-                ["accentPurple"] = "#6C4C96"
+                ["shellBody"] = "#C67F3C",
+                ["shellOutline"] = "#5B2B14",
+                ["shellHighlight"] = "#F0B86E",
+                ["screenBezel"] = "#8F5223",
+                ["statusBarBg"] = "#E2B97B",
+                ["statusBarText"] = "#3B1A0A",
+                ["screenBg"] = "#F4CE8B",
+                ["cardBg"] = "#FFF6E3",
+                ["cardSelectedBg"] = "#FFFBF0",
+                ["cardBorder"] = "#9E6B3B",
+                ["cardDivider"] = "#B5834E",
+                ["tabBarBg"] = "#E2B97B",
+                ["tabActiveBg"] = "#FFF6E3",
+                ["tabInactiveBg"] = "#CFA265",
+                ["tabBorder"] = "#7C4920",
+                ["selectedBorder"] = "#9A4A14",
+                ["textTitle"] = "#3B1A0A",
+                ["textPrimary"] = "#452310",
+                ["textMuted"] = "#734D2E",
+                ["accentGreen"] = "#3D612B",
+                ["accentBlue"] = "#3A546B",
+                ["accentAlert"] = "#993224",
+                ["accentGold"] = "#854F14",
+                ["accentPurple"] = "#5B406E"
             },
             _ => null
         };

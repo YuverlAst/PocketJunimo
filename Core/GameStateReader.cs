@@ -365,10 +365,14 @@ public sealed class GameStateReader
                 ? 0
                 : AdvisorRuleEngine.CalculateDaysUntilBirthday(curSeason, curDay, npc.Birthday_Season, npc.Birthday_Day);
             bool canGiftToday = true;
+            bool talkedToToday = false;
+            bool giftedToday = false;
             int giftsThisWeek = 0;
             if (Game1.player.friendshipData.TryGetValue(npc.Name, out Friendship? fs) && fs is not null)
             {
                 giftsThisWeek = fs.GiftsThisWeek;
+                talkedToToday = fs.TalkedToToday;
+                giftedToday = fs.GiftsToday > 0;
                 canGiftToday = fs.GiftsToday == 0 && (isBirthday || fs.GiftsThisWeek < 2);
             }
             var (schedL1, schedL2) = BuildNpcScheduleInfo(npc, mapReachCache);
@@ -405,6 +409,8 @@ public sealed class GameStateReader
                 IsBirthdayToday = isBirthday,
                 DaysUntilBirthday = daysUntilBirthday,
                 CanGiftToday = canGiftToday,
+                TalkedToToday = talkedToToday,
+                GiftedToday = giftedToday,
                 GiftsThisWeek = giftsThisWeek,
                 CurrentLocationInternalName = npc.currentLocation?.Name ?? "",
                 CurrentLocationName = currentLocDisplay,

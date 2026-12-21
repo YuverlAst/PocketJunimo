@@ -17,6 +17,10 @@ public sealed class TextBlockSpec
     public string ColorRole { get; init; } = "primary";
 }
 
+public readonly record struct ItemIconSpec(string ItemId, int Quality = 0, int Count = 0);
+
+public readonly record struct LaidOutItemSlot(string ItemId, int Quality, int Count, LayoutRect Bounds);
+
 public sealed class CardSpec
 {
     public string HeaderTag { get; init; } = "";
@@ -24,6 +28,10 @@ public sealed class CardSpec
     public string ActionButtonLabel { get; init; } = "";
     /// <summary>可选好感度心数；>=0 时在标题下方绘制星露谷原版像素红心条。</summary>
     public int? FriendshipHearts { get; init; }
+    /// <summary>可选 NPC 内部名；非空时在卡片左上角绘制星露谷原版 NPC 像素头像框。</summary>
+    public string? PortraitNpcInternalName { get; init; }
+    /// <summary>可选真实物品图标槽位列表（如献祭材料、博物馆藏品、推荐礼物）。</summary>
+    public List<ItemIconSpec>? ItemIcons { get; init; }
     public List<TextBlockSpec> BodyBlocks { get; init; } = new();
     public string FooterCaption { get; init; } = "";
 }
@@ -43,6 +51,9 @@ public sealed class CardLayoutResult
     public LayoutRect? ActionButtonBounds { get; init; }
     public LayoutRect? HeartRowBounds { get; init; }
     public int? FriendshipHearts { get; init; }
+    public LayoutRect? PortraitBounds { get; init; }
+    public string? PortraitNpcInternalName { get; init; }
+    public List<LaidOutItemSlot> ItemSlots { get; init; } = new();
     public LaidOutTextBlock TitleBlock { get; init; } = new();
     public List<LaidOutTextBlock> BodyBlocks { get; init; } = new();
     public LaidOutTextBlock? FooterBlock { get; init; }
@@ -256,16 +267,28 @@ public static class CardLayoutEngine
         int innerW = Math.Max(80, cardWidth - padX * 2);
         int curY = cardY + padY;
 
-        // 1. 可选右侧动作按钮（如「锁定」「+关注」），预先留出水平空间避免与标题重叠
+        // 0. 可选左侧 NPC 像素头像框（52x52）
+        LayoutRect? portraitBounds = null;
+        int headerStartX = innerX;
+        int headerAvailW = innerW;
+        if (!string.IsNullOrWhiteSpace(spec.PortraitNpcInternalName))
+        {
+            const int portraitSize = 52;
+            portraitBounds = new LayoutRect(innerX, curY, portraitSize, portraitSize);
+            headerStartX = innerX + portraitSize + 10;
+            headerAvailW = Math.Max(60, innerW - portraitSize - 10);
+        }
+
+        // 1. 可选右侧动作按钮（如「追踪」「+关注」），预先留出水平空间避免与标题重叠
         LayoutRect? actionBtnRect = null;
-        int titleMaxW = innerW;
+        int titleMaxW = headerAvailW;
         if (!string.IsNullOrWhiteSpace(spec.ActionButtonLabel))
         {
             var btnTextSize = measure(spec.ActionButtonLabel, metrics.CaptionScale);
             int btnW = (int)Math.Ceiling(btnTextSize.Width) + 18;
             int btnH = (int)Math.Ceiling(btnTextSize.Height) + 8;
             actionBtnRect = new LayoutRect(cardX + cardWidth - padX - btnW, curY - 1, btnW, btnH);
-            titleMaxW = Math.Max(60, innerW - btnW - 10);
+            titleMaxW = Math.Max(60, headerAvailW - btnW - 10);
         }
 
         // 2. 标题（带轻量前缀标，不用厚重绿色药丸）
@@ -274,7 +297,10 @@ public static class CardLayoutEngine
             : $"[{spec.HeaderTag}] {spec.Title}";
         var titleLines = WrapText(fullTitle, metrics.TitleScale, titleMaxW, measure);
         int titleLineH = ComputeLineHeight(metrics.TitleScale, metrics.LineSpacing, measure);
-        int titleBlockH = Math.Max(titleLines.Count, 1) * titleLineH;
+        int titleGlyphH = (int)Math.Ceiling(measure("中Ag", metrics.TitleScale).Height);
+        int titleBlockH = titleLines.Count <= 1
+            ? titleGlyphH
+            : (titleLines.Count - 1) * titleLineH + titleGlyphH;
         int titleMaxLineW = MeasureMaxLineWidth(titleLines, metrics.TitleScale, measure);
 
         var titleBlock = new LaidOutTextBlock
@@ -283,7 +309,7 @@ public static class CardLayoutEngine
             Scale = metrics.TitleScale,
             ColorRole = "title",
             LineHeight = titleLineH,
-            Bounds = new LayoutRect(innerX, curY, titleMaxLineW, titleBlockH)
+            Bounds = new LayoutRect(headerStartX, curY, titleMaxLineW, titleBlockH)
         };
 
         int headerRowBottom = titleBlock.Bounds.Bottom;
@@ -292,7 +318,7 @@ public static class CardLayoutEngine
 
         curY = headerRowBottom + metrics.BlockGap;
 
-        // 2.5 可选星露谷原版像素好感红心行
+        // 2.5 可选星露谷原版像素好感红心行（若有头像则紧跟在标题下方、头像右侧）
         LayoutRect? heartRowBounds = null;
         if (spec.FriendshipHearts.HasValue)
         {
@@ -302,8 +328,35 @@ public static class CardLayoutEngine
             int heartH = 12;
             int gap = 3;
             int rowW = maxHearts * heartW + (maxHearts - 1) * gap;
-            heartRowBounds = new LayoutRect(innerX, curY, Math.Min(rowW, innerW), heartH);
+            heartRowBounds = new LayoutRect(headerStartX, curY, Math.Min(rowW, headerAvailW), heartH);
             curY += heartH + metrics.BlockGap;
+        }
+
+        if (portraitBounds.HasValue)
+            curY = Math.Max(curY, portraitBounds.Value.Bottom + metrics.BlockGap);
+
+        // 2.8 可选背包同款真实物品图标槽位行（自动按卡片宽度折行，永不越界）
+        var itemSlots = new List<LaidOutItemSlot>();
+        if (spec.ItemIcons is { Count: > 0 })
+        {
+            const int slotSize = 38;
+            const int slotGap = 6;
+            int sx = innerX;
+            int sy = curY;
+            foreach (var icon in spec.ItemIcons)
+            {
+                if (string.IsNullOrWhiteSpace(icon.ItemId))
+                    continue;
+                if (sx + slotSize > innerX + innerW && sx > innerX)
+                {
+                    sx = innerX;
+                    sy += slotSize + slotGap;
+                }
+                itemSlots.Add(new LaidOutItemSlot(icon.ItemId, icon.Quality, icon.Count, new LayoutRect(sx, sy, slotSize, slotSize)));
+                sx += slotSize + slotGap;
+            }
+            if (itemSlots.Count > 0)
+                curY = sy + slotSize + metrics.BlockGap;
         }
 
         // 3. 正文块（L1 / L2 / L3 或库存/日程等）
@@ -318,7 +371,8 @@ public static class CardLayoutEngine
                 continue;
 
             int lineH = ComputeLineHeight(block.Scale, metrics.LineSpacing, measure);
-            int blockH = lines.Count * lineH;
+            int glyphH = (int)Math.Ceiling(measure("中Ag", block.Scale).Height);
+            int blockH = lines.Count <= 1 ? glyphH : (lines.Count - 1) * lineH + glyphH;
             int maxW = MeasureMaxLineWidth(lines, block.Scale, measure);
 
             bodyResults.Add(new LaidOutTextBlock
@@ -339,7 +393,8 @@ public static class CardLayoutEngine
         {
             var footerLines = WrapText(spec.FooterCaption, metrics.CaptionScale, innerW, measure);
             int footerLineH = ComputeLineHeight(metrics.CaptionScale, Math.Max(3, metrics.LineSpacing - 2), measure);
-            int footerH = footerLines.Count * footerLineH;
+            int footerGlyphH = (int)Math.Ceiling(measure("中Ag", metrics.CaptionScale).Height);
+            int footerH = footerLines.Count <= 1 ? footerGlyphH : (footerLines.Count - 1) * footerLineH + footerGlyphH;
             int maxW = MeasureMaxLineWidth(footerLines, metrics.CaptionScale, measure);
 
             footerBlock = new LaidOutTextBlock
@@ -353,9 +408,9 @@ public static class CardLayoutEngine
 
             curY += footerH;
         }
-        else if (bodyResults.Count > 0)
+        else
         {
-            // 没有 footer 时收回最后一个多余的 blockGap
+            // 没有 footer 时（无论是无正文按钮卡还是普通正文卡）都收回末尾多余的 blockGap，保证上下内边距视觉完全对称
             curY -= metrics.BlockGap;
         }
 
@@ -366,6 +421,9 @@ public static class CardLayoutEngine
             ActionButtonBounds = actionBtnRect,
             HeartRowBounds = heartRowBounds,
             FriendshipHearts = spec.FriendshipHearts,
+            PortraitBounds = portraitBounds,
+            PortraitNpcInternalName = spec.PortraitNpcInternalName,
+            ItemSlots = itemSlots,
             TitleBlock = titleBlock,
             BodyBlocks = bodyResults,
             FooterBlock = footerBlock

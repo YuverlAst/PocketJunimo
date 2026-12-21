@@ -1,3 +1,5 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using StardewModdingAPI;
 using StardewModdingAPI.Utilities;
 
@@ -51,4 +53,18 @@ public interface IGenericModConfigMenuApi
         Func<string> name,
         Func<string>? tooltip = null,
         string? fieldId = null);
+
+    void AddComplexOption(
+        IManifest mod,
+        Func<string> name,
+        Action<SpriteBatch, Vector2> draw,
+        Func<string>? tooltip = null,
+        Action? beforeMenuOpened = null,
+        Action? beforeSave = null,
+        Action? afterReset = null,
+        Action? beforeMenuClosed = null,
+        Func<int>? height = null,
+        string? fieldId = null);
+
+    void OnFieldChanged(IManifest mod, Action<string, object> onChange);
 }
