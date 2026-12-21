@@ -96,6 +96,14 @@ public sealed class GameStateReader
                 Game1.player.currentLocation?.Name,
                 Game1.player.currentLocation),
             HasHorse = hasHorse,
+            IsJojaRoute = Game1.MasterPlayer.hasOrWillReceiveMail("JojaMember"),
+            HasMinecartsUnlocked = Game1.MasterPlayer.hasOrWillReceiveMail("ccBoilerRoom"),
+            HasGreenhouseUnlocked = Game1.MasterPlayer.hasOrWillReceiveMail("ccPantry"),
+            HasBusUnlocked = Game1.MasterPlayer.hasOrWillReceiveMail("ccVault"),
+            IsCommunityCenterComplete = Game1.MasterPlayer.hasCompletedCommunityCenter(),
+            HasIslandUnlocked = Game1.MasterPlayer.hasOrWillReceiveMail("willyBoatFixed"),
+            UncompletedBoilerBundles = ReadUncompletedRoomBundleSummaries("Boiler Room"),
+            UncompletedPantryBundles = ReadUncompletedRoomBundleSummaries("Pantry"),
             MissingBundleItemIds = ReadMissingCommunityCenterBundleItemIds(),
             UpcomingMilestoneNotes = _guide
                 .GetUpcomingMilestones(season, day, Game1.year, lookaheadDays: 7)
@@ -271,13 +279,24 @@ public sealed class GameStateReader
             .ToDictionary(g => g.Key, g => g.Sum(x => x.Stack), StringComparer.OrdinalIgnoreCase);
 
         var missingBundleIds = dayCtx?.MissingBundleItemIds ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var activeQuestItemIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var bundleRequiredByBareId = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var req in ReadUncompletedBundleRequirements())
+        {
+            if (!bundleRequiredByBareId.TryGetValue(req.BareItemId, out int prev) || req.RequiredCount > prev)
+                bundleRequiredByBareId[req.BareItemId] = req.RequiredCount;
+        }
+
+        var questRequiredByBareId = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         if (activeQuests is not null)
         {
             foreach (var q in activeQuests)
             {
                 if (!string.IsNullOrWhiteSpace(q.TargetItemId))
-                    activeQuestItemIds.Add(q.TargetItemId);
+                {
+                    int reqCount = Math.Max(1, q.RequiredCount);
+                    if (!questRequiredByBareId.TryGetValue(q.TargetItemId, out int prev) || reqCount > prev)
+                        questRequiredByBareId[q.TargetItemId] = reqCount;
+                }
             }
         }
 
@@ -308,14 +327,19 @@ public sealed class GameStateReader
                 }
             }
 
+            bool neededForBundle = missingBundleIds.Contains(rec.BareItemId);
+            int bundleReq = bundleRequiredByBareId.TryGetValue(rec.BareItemId, out int br) ? br : 1;
+            bool neededForQuest = questRequiredByBareId.TryGetValue(rec.BareItemId, out int qr);
             cautionCache[rec.QualifiedItemId] = AdvisorRuleEngine.EvaluateGiftCaution(
                 rec.BareItemId,
                 totalOwned,
                 basePrice,
                 isBook,
-                missingBundleIds.Contains(rec.BareItemId),
+                neededForBundle,
                 neededForMuseum,
-                activeQuestItemIds.Contains(rec.BareItemId));
+                neededForQuest,
+                bundleReq,
+                neededForQuest ? qr : 1);
         }
 
         string curSeason = dayCtx?.Season ?? Game1.currentSeason ?? "spring";
@@ -429,9 +453,21 @@ public sealed class GameStateReader
             return;
         }
 
-        // 未收录在专项鱼类库时，自动根据游戏原生对象分类给出克制通用提示
+        // 未收录在专项指南库时：鱼类直接读取 1.6 原生 Data/Fish + Data/Locations 获取真实水域/季节/时段/天气
         var data = ItemRegistry.GetData($"(O){bareItemId}");
         string rawType = data?.ObjectType ?? "";
+        if (string.Equals(rawType, "Fish", StringComparison.OrdinalIgnoreCase)
+            && FishDataResolver.TryResolveFromGameData(bareItemId, advice.TargetItemName, out string fishL1, out string fishL2))
+        {
+            advice.HintLevel1 = fishL1;
+            advice.HintLevel2 = fishL2;
+            advice.HintLevel3 = advice.NeededForBundle
+                ? $"社区中心目前仍缺「{advice.TargetItemName}」，建议先确认是否留一份给献祭。"
+                : "";
+            return;
+        }
+
+        // 其他未收录物品按原生分类给出克制提示
         advice.HintLevel1 = rawType switch
         {
             "Fish" => $"「{advice.TargetItemName}」是一种鱼类，留意对应季节与水域下竿。",
@@ -794,9 +830,9 @@ public sealed class GameStateReader
                 profile.StorageGifts.Add(match);
         }
 
-        // 无冲突日常礼物优先，再按最爱、星级品质与名称排序，防止技能书/献祭物排在最前面误导玩家
+        // 无冲突日常礼物优先，其次按慎送稀缺度（献祭/博物馆 < 任务 < 贵重独苗 < 技能书 < 稀有贵重）、最爱、星级排序
         profile.BackpackGifts = profile.BackpackGifts
-            .OrderBy(g => g.IsCautioned)
+            .OrderBy(g => AdvisorRuleEngine.GetCautionSeverity(g.CautionReason))
             .ThenByDescending(g => g.IsLoved)
             .ThenByDescending(g => g.Quality)
             .ThenBy(g => g.DisplayName, StringComparer.CurrentCulture)
@@ -804,7 +840,7 @@ public sealed class GameStateReader
             .ToList();
 
         profile.StorageGifts = profile.StorageGifts
-            .OrderBy(g => g.IsCautioned)
+            .OrderBy(g => AdvisorRuleEngine.GetCautionSeverity(g.CautionReason))
             .ThenByDescending(g => g.IsLoved)
             .ThenByDescending(g => g.Quality)
             .ThenBy(g => g.DisplayName, StringComparer.CurrentCulture)
@@ -847,18 +883,159 @@ public sealed class GameStateReader
         return names;
     }
 
-    private static HashSet<string> ReadMissingCommunityCenterBundleItemIds()
+    private static List<string> ReadUncompletedRoomBundleSummaries(string targetAreaRaw)
     {
-        var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<string>();
         try
         {
+            if (Game1.MasterPlayer.hasCompletedCommunityCenter() || Game1.MasterPlayer.hasOrWillReceiveMail("JojaMember"))
+                return list;
+
             if (Game1.getLocationFromName("CommunityCenter") is not CommunityCenter cc)
-                return missing;
+                return list;
 
             var bundleData = Game1.netWorldState.Value.BundleData;
             foreach (var kv in bundleData)
             {
-                // Key 格式："AreaName/BundleIndex"
+                string[] keyParts = kv.Key.Split('/');
+                if (keyParts.Length < 2
+                    || !keyParts[0].Trim().Equals(targetAreaRaw, StringComparison.OrdinalIgnoreCase)
+                    || !int.TryParse(keyParts[1], out int bundleIndex))
+                    continue;
+
+                if (!cc.bundles.TryGetValue(bundleIndex, out bool[]? slots))
+                    continue;
+
+                string[] fields = kv.Value.Split('/');
+                if (fields.Length < 3)
+                    continue;
+
+                string[] tokens = fields[2].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                int totalDefs = tokens.Length / 3;
+                if (totalDefs <= 0)
+                    continue;
+
+                int requiredSlots = fields.Length >= 5 && int.TryParse(fields[4], out int req) && req > 0
+                    ? req
+                    : totalDefs;
+                int completedSlots = slots.Count(s => s);
+                if (completedSlots >= requiredSlots)
+                    continue;
+
+                string bundleName = fields.Length >= 7 && !string.IsNullOrWhiteSpace(fields[6])
+                    ? fields[6].Trim()
+                    : fields[0].Trim();
+                int remain = requiredSlots - completedSlots;
+                list.Add($"{bundleName}(差{remain}格)");
+            }
+        }
+        catch
+        {
+            // 忽略异常
+        }
+
+        return list;
+    }
+
+    private static HashSet<string> ReadMissingCommunityCenterBundleItemIds()
+    {
+        var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var req in ReadUncompletedBundleRequirements())
+            missing.Add(req.BareItemId);
+        return missing;
+    }
+
+    public List<BundleExtractItem> BuildReadyBundleExtractItems(List<OwnedItemRecord> ownedItems)
+    {
+        var ready = new List<BundleExtractItem>();
+        if (ownedItems is null || ownedItems.Count == 0)
+            return ready;
+
+        var requirements = ReadUncompletedBundleRequirements();
+        if (requirements.Count == 0)
+            return ready;
+
+        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var req in requirements)
+        {
+            string dedupKey = $"{req.BundleName}|{req.BareItemId}|{req.MinQuality}";
+            if (!seenKeys.Add(dedupKey))
+                continue;
+
+            var matching = ownedItems
+                .Where(o => string.Equals(o.BareItemId, req.BareItemId, StringComparison.OrdinalIgnoreCase)
+                    && o.Quality >= req.MinQuality)
+                .ToList();
+            if (matching.Count == 0)
+                continue;
+
+            int inBackpack = matching.Where(m => m.IsInBackpack).Sum(m => m.Stack);
+            var chestRecords = matching
+                .Where(m => !m.IsInBackpack && m.SourceChest is not null && m.Item is not null && m.Stack > 0)
+                .ToList();
+            if (chestRecords.Count == 0)
+                continue;
+
+            var candidates = chestRecords
+                .Select((r, idx) => new BundleExtractPlanner.CandidateStack(idx, r.Stack, r.Quality, r.ContainerLabel))
+                .ToList();
+            var picked = BundleExtractPlanner.SelectStacksForRequirement(
+                req.RequiredCount,
+                inBackpack,
+                req.MinQuality,
+                candidates);
+            if (picked.Count == 0)
+                continue;
+
+            var firstRec = chestRecords[picked[0].Index];
+            string displayName = !string.IsNullOrWhiteSpace(firstRec.DisplayName)
+                ? firstRec.DisplayName
+                : (ItemRegistry.GetData($"(O){req.BareItemId}")?.DisplayName ?? req.BareItemId);
+
+            var item = new BundleExtractItem
+            {
+                AreaName = req.AreaNameZh,
+                BundleName = req.BundleName,
+                ItemId = req.BareItemId,
+                DisplayName = displayName,
+                RequiredCount = req.RequiredCount,
+                InBackpackCount = inBackpack,
+                MinQuality = req.MinQuality,
+                SourceLabel = string.Join("+", picked.Select(p => p.SourceLabel).Distinct()),
+                ChestStacks = picked.Select(p =>
+                {
+                    var rec = chestRecords[p.Index];
+                    return new BundleChestStackRef
+                    {
+                        SourceLabel = rec.ContainerLabel,
+                        Stack = rec.Stack,
+                        Quality = rec.Quality,
+                        SourceChestRef = rec.SourceChest,
+                        SourceLocationRef = rec.SourceLocation,
+                        SourceItemRef = rec.Item
+                    };
+                }).ToList()
+            };
+            ready.Add(item);
+        }
+
+        return ready;
+    }
+
+    private static List<BundleExtractPlanner.BundleSlotRequirement> ReadUncompletedBundleRequirements()
+    {
+        var reqs = new List<BundleExtractPlanner.BundleSlotRequirement>();
+        try
+        {
+            if (Game1.MasterPlayer.hasCompletedCommunityCenter() || Game1.MasterPlayer.hasOrWillReceiveMail("JojaMember"))
+                return reqs;
+
+            if (Game1.getLocationFromName("CommunityCenter") is not CommunityCenter cc)
+                return reqs;
+
+            var bundleData = Game1.netWorldState.Value.BundleData;
+            foreach (var kv in bundleData)
+            {
                 string[] keyParts = kv.Key.Split('/');
                 if (keyParts.Length < 2 || !int.TryParse(keyParts[1], out int bundleIndex))
                     continue;
@@ -866,22 +1043,7 @@ public sealed class GameStateReader
                 if (!cc.bundles.TryGetValue(bundleIndex, out bool[]? slots))
                     continue;
 
-                // Value 格式："Name/Reward/ItemId Count Quality ItemId Count Quality .../Color/..."
-                string[] fields = kv.Value.Split('/');
-                if (fields.Length < 3)
-                    continue;
-
-                string[] tokens = fields[2].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                int slotIdx = 0;
-                for (int i = 0; i + 2 < tokens.Length; i += 3, slotIdx++)
-                {
-                    if (slotIdx < slots.Length && !slots[slotIdx])
-                    {
-                        string id = tokens[i];
-                        if (!id.StartsWith("-", StringComparison.Ordinal))
-                            missing.Add(GuideRepository.StripItemQualifier(id));
-                    }
-                }
+                reqs.AddRange(BundleExtractPlanner.ParseUncompletedBundleSlots(kv.Key, kv.Value, slots));
             }
         }
         catch
@@ -889,7 +1051,7 @@ public sealed class GameStateReader
             // 献祭数据读取异常时不阻断主流程
         }
 
-        return missing;
+        return reqs;
     }
 
     private static string Truncate(string text, int maxLen)

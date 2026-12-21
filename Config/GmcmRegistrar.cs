@@ -57,8 +57,8 @@ public static class GmcmRegistrar
             mod: manifest,
             getValue: () => getConfig().EnableRemoteGiftExtract,
             setValue: val => getConfig().EnableRemoteGiftExtract = val,
-            name: () => "允许全图一键提取礼物（默认关闭）",
-            tooltip: () => "开启后，在「人物」页展开 NPC 卡片可直接从箱子/冰箱取出 1 个推荐礼到背包（优先安全高星礼，仅剩慎送品时提醒后仍可自选取出；联机客机仅限当前地图防不同步）。"
+            name: () => "允许全图一键提取（礼物与献祭，默认关闭）",
+            tooltip: () => "开启后：1) 在「人物」页展开 NPC 卡片可直接从箱子/冰箱取出 1 个推荐礼；2) 在「任务」页顶部可一键提取仓库中已齐的社区中心献祭材料（优先低星不浪费高星；联机客机仅限当前地图防不同步）。"
         );
 
         gmcm.AddTextOption(
@@ -146,9 +146,9 @@ public static class GmcmRegistrar
             getValue: () => getConfig().UiPanelWidth,
             setValue: val => getConfig().UiPanelWidth = val,
             name: () => "面板宽度（像素）",
-            tooltip: () => "调节手机宽度，默认 400。",
+            tooltip: () => "调节手机宽度，默认 460。",
             min: 360,
-            max: 480,
+            max: 560,
             interval: 10
         );
 

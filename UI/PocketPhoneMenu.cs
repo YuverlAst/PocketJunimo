@@ -60,7 +60,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
     private bool _homeHovered;
     private string _toastNotice = "";
     private int _toastTicks;
-    private readonly InputNavigationGuard _inputGuard = new();
+    private readonly InputNavigationGuard _inputGuard = new(navCooldownMs: 175, actionCooldownMs: 170);
 
     private readonly List<InteractiveCard> _cards = new();
     private readonly Rectangle[] _tabRects = new Rectangle[4];
@@ -168,12 +168,12 @@ public sealed class PocketPhoneMenu : IClickableMenu
         if (_toastTicks > 0)
             _toastTicks--;
 
-        // 手柄右摇杆平滑滚动长内容（不依赖 gamepadControls 标志，连接手柄即刻可用）
+        // 手柄右摇杆平滑滚动长内容（不依赖 gamepadControls 标志，连接手柄即刻可用），并同步视口焦点
         if (_maxScroll > 0)
         {
             var pad = Game1.input.GetGamePadState();
             if (pad.IsConnected && Math.Abs(pad.ThumbSticks.Right.Y) > 0.25f)
-                _scrollOffset = Math.Clamp(_scrollOffset - (int)(pad.ThumbSticks.Right.Y * 10f), 0, _maxScroll);
+                ApplyScrollDelta(-(int)(pad.ThumbSticks.Right.Y * 10f), syncSelectionIfOffscreen: true);
         }
     }
 
@@ -335,10 +335,18 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
     public override void performHoverAction(int x, int y)
     {
+        // 手柄模式下左摇杆会同时驱动星露谷虚拟光标移动；跳过悬停抢焦点，彻底杜绝与摇杆逐项切换打架导致的跳格
+        if (Game1.options.gamepadControls)
+        {
+            _closeHovered = false;
+            _homeHovered = false;
+            return;
+        }
+
         _closeHovered = _closeBtnRect.Contains(x, y);
         _homeHovered = !_homeBtnRect.IsEmpty && _homeBtnRect.Contains(x, y);
 
-        // 只有鼠标真正移动时才更新悬停焦点，防止静止鼠标每帧抢回手柄焦点
+        // 只有鼠标真正移动时才更新悬停焦点
         if (x == _lastMouseX && y == _lastMouseY)
             return;
         _lastMouseX = x;
@@ -365,7 +373,24 @@ public sealed class PocketPhoneMenu : IClickableMenu
     public override void receiveScrollWheelAction(int direction)
     {
         int delta = direction > 0 ? -44 : 44;
+        ApplyScrollDelta(delta, syncSelectionIfOffscreen: Game1.options.gamepadControls);
+    }
+
+    private void ApplyScrollDelta(int delta, bool syncSelectionIfOffscreen)
+    {
+        int oldOffset = _scrollOffset;
         _scrollOffset = Math.Clamp(_scrollOffset + delta, 0, _maxScroll);
+        int appliedDelta = _scrollOffset - oldOffset;
+        if (appliedDelta == 0 || _cards.Count == 0)
+            return;
+
+        // 手柄右摇杆滑离原焦点时，自动将高亮焦点同步到当前视口内的卡片，避免后续动左摇杆或按 A/X 时跳回旧位置
+        if (syncSelectionIfOffscreen && !IsCardVisible(_selectedIndex, appliedDelta))
+        {
+            int visibleIdx = FindNearestVisibleCardIndex(preferTop: appliedDelta > 0, appliedDelta);
+            if (visibleIdx >= 0)
+                _selectedIndex = visibleIdx;
+        }
     }
 
     public override void receiveGamePadButton(Buttons b)
@@ -454,14 +479,85 @@ public sealed class PocketPhoneMenu : IClickableMenu
         if (_cards.Count == 0)
             return;
 
+        // 若当前选中项不在可视区域内（如右摇杆/鼠标滚轮大幅滑动后），就近落到当前视口内的可见卡片，不瞬间弹回旧位置
+        if (!IsCardVisible(_selectedIndex, 0))
+        {
+            int visibleIdx = FindNearestVisibleCardIndex(preferTop: delta > 0, 0);
+            if (visibleIdx >= 0)
+            {
+                _selectedIndex = visibleIdx;
+                Game1.playSound("shiny4");
+                EnsureSelectedCardInView();
+                return;
+            }
+        }
+
         _selectedIndex = Math.Clamp(_selectedIndex + delta, 0, _cards.Count - 1);
         Game1.playSound("shiny4");
+        EnsureSelectedCardInView();
+    }
+
+    private void EnsureSelectedCardInView()
+    {
+        if (_selectedIndex < 0 || _selectedIndex >= _cards.Count)
+            return;
 
         var selectedBounds = _cards[_selectedIndex].Bounds;
         if (selectedBounds.Top < _viewportRect.Top)
             _scrollOffset = Math.Max(0, _scrollOffset - (_viewportRect.Top - selectedBounds.Top + 12));
         else if (selectedBounds.Bottom > _viewportRect.Bottom)
             _scrollOffset = Math.Min(_maxScroll, _scrollOffset + (selectedBounds.Bottom - _viewportRect.Bottom + 12));
+    }
+
+    private bool IsCardVisible(int index, int scrollDelta)
+    {
+        if (index < 0 || index >= _cards.Count)
+            return false;
+
+        var b = _cards[index].Bounds;
+        int top = b.Top - scrollDelta;
+        int bottom = b.Bottom - scrollDelta;
+        return bottom > _viewportRect.Top + 8 && top < _viewportRect.Bottom - 8;
+    }
+
+    private int FindNearestVisibleCardIndex(bool preferTop, int scrollDelta)
+    {
+        if (_cards.Count == 0)
+            return -1;
+
+        int fallback = -1;
+        if (preferTop)
+        {
+            for (int i = 0; i < _cards.Count; i++)
+            {
+                var b = _cards[i].Bounds;
+                int top = b.Top - scrollDelta;
+                int bottom = b.Bottom - scrollDelta;
+                if (bottom <= _viewportRect.Top + 8 || top >= _viewportRect.Bottom - 8)
+                    continue;
+                if (top >= _viewportRect.Top - 8)
+                    return i;
+                if (fallback < 0)
+                    fallback = i;
+            }
+        }
+        else
+        {
+            for (int i = _cards.Count - 1; i >= 0; i--)
+            {
+                var b = _cards[i].Bounds;
+                int top = b.Top - scrollDelta;
+                int bottom = b.Bottom - scrollDelta;
+                if (bottom <= _viewportRect.Top + 8 || top >= _viewportRect.Bottom - 8)
+                    continue;
+                if (bottom <= _viewportRect.Bottom + 8)
+                    return i;
+                if (fallback < 0)
+                    fallback = i;
+            }
+        }
+
+        return fallback;
     }
 
     private void TriggerAiAdvisor(AiPromptPreset preset, bool forceRefresh = false)
@@ -481,6 +577,22 @@ public sealed class PocketPhoneMenu : IClickableMenu
             return;
         }
 
+        // 未配置 API Key（或关闭 AI）时，点「今日顺路动线」直接提供零费用本地规则骨架版，真正开箱即用
+        bool hasRemoteAi = _config.AiEnabled
+            && (!string.IsNullOrWhiteSpace(_config.AiApiKey)
+                || string.Equals(_config.AiProvider, "Ollama", StringComparison.OrdinalIgnoreCase));
+        if (!hasRemoteAi && preset == AiPromptPreset.TodayRoute)
+        {
+            var skeleton = DailyStrategyPlanner.Build(_dayCtx, _tips, _quests, _npcs);
+            string offlineAdvice = skeleton.BuildOfflineRouteAdvice(_dayCtx) + "\n（当前为免费离线规则版；配好 API Key 后可由 AI 深度润色）";
+            if (_aiCache.TryBeginLoading(preset))
+                _aiCache.CompleteLoading(preset, true, offlineAdvice, _dayCtx.TimeOfDay, _dayCtx.CurrentLocationName);
+            lock (_aiLock)
+                _aiTransientNotice = "";
+            Game1.playSound("smallSelect");
+            return;
+        }
+
         if (!_aiCache.TryBeginLoading(preset))
             return;
 
@@ -492,11 +604,15 @@ public sealed class PocketPhoneMenu : IClickableMenu
         int reqTime = _dayCtx.TimeOfDay;
         string reqLoc = _dayCtx.CurrentLocationName;
         string userPrompt = PromptContextBuilder.BuildUserPrompt(preset, _dayCtx, _tips, _quests, _npcs);
+        var npcsSnapshot = _npcs.ToList();
 
         _ = Task.Run(async () =>
         {
             var result = await _aiClient.AskAsync(_config, PromptContextBuilder.SystemPrompt, userPrompt).ConfigureAwait(false);
-            _aiCache.CompleteLoading(preset, result.Success, result.Text, reqTime, reqLoc);
+            string finalText = result.Success && preset == AiPromptPreset.TodayRoute
+                ? RouteCarryListBuilder.Apply(result.Text, npcsSnapshot)
+                : result.Text;
+            _aiCache.CompleteLoading(preset, result.Success, finalText, reqTime, reqLoc);
             lock (_aiLock)
                 _aiTransientNotice = result.Success ? "" : result.Text;
         });
@@ -783,7 +899,102 @@ public sealed class PocketPhoneMenu : IClickableMenu
         var m = _theme.Metrics;
         TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
 
-        if (_quests.Count == 0)
+        // 社区中心仓库可交材料卡片（随时可见；开启远程提取开关后附带一键提取按钮）
+        if (_dayCtx.ReadyBundleItems.Count > 0)
+        {
+            var readyItems = _dayCtx.ReadyBundleItems;
+            int bundleLevel = Math.Min(GetRevealLevel("cc:ready-bundles"), 2);
+            bool bundleSelected = _cards.Count == _selectedIndex;
+            var bundleBlocks = new List<TextBlockSpec>();
+
+            if (bundleLevel >= 2)
+            {
+                foreach (var bi in readyItems.Take(12))
+                {
+                    string qTag = RemoteGiftExtractor.FormatQualitySuffix(bi.MinQuality);
+                    string bpPart = bi.InBackpackCount > 0 ? $"，背包已有{bi.InBackpackCount}" : "";
+                    bundleBlocks.Add(new TextBlockSpec
+                    {
+                        Text = $"{bi.BundleName}：{bi.DisplayName}{qTag}x{bi.StillNeedCount}({bi.SourceLabel}{bpPart})",
+                        Scale = m.BodyScale,
+                        ColorRole = "green"
+                    });
+                }
+                if (readyItems.Count > 12)
+                {
+                    bundleBlocks.Add(new TextBlockSpec
+                    {
+                        Text = $"其余 {readyItems.Count - 12} 项可先提取后再看。",
+                        Scale = m.CaptionScale,
+                        ColorRole = "muted"
+                    });
+                }
+            }
+            else
+            {
+                string preview = string.Join("、", readyItems.Take(4).Select(bi =>
+                {
+                    string qTag = RemoteGiftExtractor.FormatQualitySuffix(bi.MinQuality);
+                    return $"{bi.DisplayName}{qTag}x{bi.StillNeedCount}({bi.SourceLabel})";
+                }));
+                if (readyItems.Count > 4)
+                    preview += $" 等{readyItems.Count}项";
+
+                bundleBlocks.Add(new TextBlockSpec
+                {
+                    Text = preview,
+                    Scale = m.BodyScale,
+                    ColorRole = "green"
+                });
+            }
+
+            var bundleSpec = new CardSpec
+            {
+                Title = $"社区中心可交材料 ({readyItems.Count}项在仓库) ({bundleLevel}/2)",
+                BodyBlocks = bundleBlocks
+            };
+            var bundleLayout = CardLayoutEngine.LayoutCard(bundleSpec, x, y, w, m, Measure);
+            RenderCard(b, font, bundleLayout, bundleSelected, false, null, false, null, _theme.AccentGreen);
+            _cards.Add(new InteractiveCard
+            {
+                Id = "cc-ready-bundles",
+                Bounds = TextWrapHelper.ToXnaRect(bundleLayout.CardBounds),
+                PrimaryAction = () => CycleRevealLevel("cc:ready-bundles", 2)
+            });
+            y += bundleLayout.CardBounds.Height + (_config.EnableRemoteGiftExtract ? 4 : m.CardGap);
+
+            if (_config.EnableRemoteGiftExtract)
+            {
+                bool extractSelected = _cards.Count == _selectedIndex;
+                string prefix = Game1.options.gamepadControls ? "[A] " : "> ";
+                var extractSpec = new CardSpec
+                {
+                    Title = $"{prefix}一键提取全部可交献祭材料 ({readyItems.Count}项)"
+                };
+                var extractLayout = CardLayoutEngine.LayoutCard(extractSpec, x, y, w, m, Measure);
+                RenderCard(b, font, extractLayout, extractSelected, false, null, false, null, _theme.AccentGreen);
+
+                var capturedItems = readyItems.ToList();
+                _cards.Add(new InteractiveCard
+                {
+                    Id = "cc-extract-all",
+                    Bounds = TextWrapHelper.ToXnaRect(extractLayout.CardBounds),
+                    PrimaryAction = () =>
+                    {
+                        RemoteGiftExtractor.TryExtractBundleItems(capturedItems, (ok, msg) =>
+                        {
+                            Game1.playSound(ok ? "coin" : "cancel");
+                            ShowToast(msg);
+                            if (ok)
+                                RefreshLiveState();
+                        });
+                    }
+                });
+                y += extractLayout.CardBounds.Height + m.CardGap;
+            }
+        }
+
+        if (_quests.Count == 0 && _dayCtx.ReadyBundleItems.Count == 0)
         {
             var emptyLines = CardLayoutEngine.WrapText("当前任务日志中没有进行中的任务。接到信件或公告板委托后会自动显示在这里。", m.BodyScale, w - 12, Measure);
             int lh = CardLayoutEngine.ComputeLineHeight(m.BodyScale, m.LineSpacing, Measure);

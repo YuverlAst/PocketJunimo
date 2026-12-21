@@ -16,7 +16,7 @@ public static class PromptContextBuilder
         "你是《星露谷物语》1.6 轻量随身参谋。必须严格遵守：" +
         "1) 服从【今日主轴】，建议一致不矛盾；" +
         "2) 兼顾长远性价比：每人每周送礼2次(周日重置，生日可额外+1且8倍好感)，绝不把标有献祭缺/未捐博物馆/技能书/任务用/稀有贵重/贵重独苗的物品当普通日常礼送掉；" +
-        "3) 只答【本次聚焦】维度，不塞无关套话；" +
+        "3) 只答【本次聚焦】维度，严禁假设玩家已经在做输入未提及的事（禁用「继续收/继续冲」等假设性措辞，未确认进度时用「若计划…可…」）；" +
         "4) 输出 2~4 条极简中文短句，总字数 ≤180 字，条间单换行，禁空行/Markdown/剧透。";
 
     public static string BuildUserPrompt(
@@ -35,6 +35,8 @@ public static class PromptContextBuilder
             : $"{AdvisorRuleEngine.FormatWeatherZh(ctx)}/{AdvisorRuleEngine.FormatLuckLabel(ctx.DailyLuck)}";
 
         string dayOfWeek = AdvisorRuleEngine.FormatDayOfWeekZh(ctx.DayOfMonth);
+        var skeleton = DailyStrategyPlanner.Build(ctx, dailyTips, quests, trackedNpcs);
+
         sb.AppendLine($"【今日主轴】{mainAxis}");
         sb.AppendLine($"【当前状态】第{ctx.Year}年 {AdvisorRuleEngine.FormatSeasonZh(ctx.Season)}{ctx.DayOfMonth}日({dayOfWeek}) {AdvisorRuleEngine.FormatTime(ctx.TimeOfDay)} | 位置：{ctx.CurrentLocationName} | 本季剩{ctx.DaysLeftInSeason}天");
         sb.AppendLine($"天气：{AdvisorRuleEngine.FormatWeatherZh(ctx)} | 运势：{AdvisorRuleEngine.FormatLuckLabel(ctx.DailyLuck)} | 金钱：{ctx.Money}g | 体力：{ctx.Stamina}/{ctx.MaxStamina} | 背包空位：{ctx.FreeInventorySlots}");
@@ -43,14 +45,21 @@ public static class PromptContextBuilder
         {
             sb.AppendLine($"【出发耗时】{TravelTimeEstimator.BuildCompactSummary(ctx.CurrentLocationInternalName, ctx.HasHorse)}（镇上店铺多09:00开门，餐吧12:00）");
             AppendSpecialDayFlags(sb, ctx);
+            AppendStrategySkeleton(sb, skeleton);
             AppendFocusNpcs(sb, ctx, trackedNpcs, includeSchedule: true);
             AppendTopQuests(sb, quests, maxCount: 2);
-            sb.AppendLine("【本次聚焦：今日顺路动线】请输出 2~4 步，每步必须以具体游戏参考时间开头（如 08:00 / 09:40），围绕今日主轴避免空跑折返。硬规矩：1) 拿礼因果闭环：只有后续步骤明确安排了去见某人送礼，第一步才提从哪个箱子带他的礼物，且送礼步必须写清「时间+地点+送谁什么」；若决定不送礼严禁提前叫玩家多带礼物占背包；2) 严禁安排去标有[当前不可见]或[今日全程不可见]的 NPC（必须等其标注的最早可遇时间，此前切勿安排或跳过）；3) 周初不顺路可跳过，周五/周六优先补满，用无冲突日常礼串送同方向 NPC 并避开慎送品。");
+            sb.AppendLine("【本次聚焦：今日顺路动线】请按【硬边界】与【优先骨架】输出 2~4 步，每步必须以具体游戏参考时间开头（如 08:00 / 09:40），围绕 P0/P1 串送同方向 NPC 并避免折返。硬规矩：1) 严禁在出门准备步骤提前列要带哪些礼物或从哪个箱子拿礼（系统会自动生成出门携带清单），只写具体行动与送礼步「时间+地点+送谁什么」；2) 严禁安排去标有[当前不可见]或[今日全程不可见]的 NPC；3) 严格按【预分配礼】执行，绝不超库存分配；4) 钓鱼优先选【最优水域】或任务鱼真实水域。");
         }
         else if (preset == AiPromptPreset.PriorityAndBundle)
         {
             AppendSpecialDayFlags(sb, ctx);
-            var nonActTips = dailyTips.Where(t => !t.Id.StartsWith("ACT-", StringComparison.OrdinalIgnoreCase)).Take(3).ToList();
+            if (skeleton.PlantingDeadlineNotes.Count > 0)
+                sb.AppendLine($"【当季下种死线】{string.Join("；", skeleton.PlantingDeadlineNotes)}");
+            var nonActTips = dailyTips
+                .Where(t => !t.Id.StartsWith("ACT-", StringComparison.OrdinalIgnoreCase)
+                    && !t.Id.StartsWith("LONGTERM-", StringComparison.OrdinalIgnoreCase))
+                .Take(3)
+                .ToList();
             if (nonActTips.Count > 0)
             {
                 sb.AppendLine("【今日特别节点】");
@@ -64,19 +73,50 @@ public static class PromptContextBuilder
                     sb.AppendLine($"- {note}");
             }
             AppendUpcomingTrackedBirthdaysAndReset(sb, ctx, trackedNpcs);
-            if (ctx.MissingBundleItemIds.Count > 0)
+            if (!ctx.IsJojaRoute && ctx.MissingBundleItemIds.Count > 0)
                 sb.AppendLine($"【献祭缺口】社区中心当前仍缺 {ctx.MissingBundleItemIds.Count} 项献祭物。");
 
-            sb.AppendLine("【本次聚焦：近期防错过】严禁重复讲今日常规下矿或路线！只提 2~3 件今日特别事件、未来7天内节日/换季/关注NPC生日（提醒提前留最爱）或周六送礼额度临近重置项，标清剩几天。");
+            sb.AppendLine("【本次聚焦：近期防错过】严禁重复讲今日常规下矿或路线！只提 2~3 件今日特别事件、当季下种死线、未来7天内节日/换季/关注NPC生日（提醒提前留最爱）或周六送礼额度临近重置项，标清剩几天。");
         }
         else // DecisionTradeoff
         {
+            if (!string.IsNullOrWhiteSpace(skeleton.SeasonStageFocus))
+                sb.AppendLine($"【当季发展侧重】{skeleton.SeasonStageFocus}");
+            var longTerm = LongTermMilestoneTracker.EvaluatePrimaryMilestone(ctx);
+            if (longTerm is not null && !string.IsNullOrWhiteSpace(longTerm.ShortTradeoffSummary))
+                sb.AppendLine($"【当前长线目标】{longTerm.ShortTradeoffSummary}");
             AppendTopQuests(sb, quests, maxCount: 3);
             AppendFocusNpcs(sb, ctx, trackedNpcs, includeSchedule: false);
-            sb.AppendLine("【本次聚焦：资源与任务取舍】严禁重复讲走路路线！从长远性价比出发，结合金钱、体力、慎送物品保护、送礼额度与近期生日，给 2~3 条明确的「先做/留着别送/钱怎么留」取舍建议。");
+            sb.AppendLine("【本次聚焦：资源与任务取舍】严禁重复讲走路路线！结合【当季发展侧重】、【当前长线目标】、金钱、体力、慎送物品保护、送礼额度与近期生日，给 2~3 条明确的「先做/留着别送/钱怎么留」取舍建议。");
         }
 
         return sb.ToString();
+    }
+
+    private static void AppendStrategySkeleton(StringBuilder sb, DailyStrategySkeleton skeleton)
+    {
+        var activeBoundaries = skeleton.HardBoundaries.Where(b => !b.StartsWith("24:00前", StringComparison.Ordinal)).ToList();
+        if (activeBoundaries.Count > 0)
+            sb.AppendLine($"【硬边界】{string.Join("；", activeBoundaries)}");
+        if (!string.IsNullOrWhiteSpace(skeleton.BestFishingSpotHint))
+            sb.AppendLine($"【最优水域】{skeleton.BestFishingSpotHint}");
+
+        var parts = new List<string>();
+        if (skeleton.P0MustDo.Count > 0)
+            parts.Add($"P0:{skeleton.P0MustDo[0]}");
+        if (skeleton.AllocatedNpcGifts.Count > 0)
+        {
+            string alloc = string.Join("、", skeleton.AllocatedNpcGifts.Take(4).Select(a => $"{a.Npc.DisplayName}->{a.Gift.DisplayName}"));
+            parts.Add($"预分配礼:{alloc}");
+        }
+        if (skeleton.P3SkippedNpcs.Count > 0)
+        {
+            string skips = string.Join("、", skeleton.P3SkippedNpcs.Take(3).Select(s => s.DisplayName));
+            parts.Add($"跳过:{skips}");
+        }
+
+        if (parts.Count > 0)
+            sb.AppendLine($"【优先骨架】{string.Join(" | ", parts)}");
     }
 
     private static void AppendSpecialDayFlags(StringBuilder sb, DayContextSnapshot ctx)
@@ -134,7 +174,10 @@ public static class PromptContextBuilder
                 ? ""
                 : $"（目标:{q.TargetItemName}x{q.RequiredCount}，背包{q.BackpackCount}，仓库{q.TotalOwned - q.BackpackCount}）";
             string npcPart = string.IsNullOrWhiteSpace(q.TargetNpcDisplayName) ? "" : $"，交与:{q.TargetNpcDisplayName}";
-            sb.AppendLine($"- {pin}{bundleTag}{q.Title}{stock}{npcPart}");
+            string acquirePart = q.TotalOwned < q.RequiredCount && !string.IsNullOrWhiteSpace(q.HintLevel1)
+                ? $"，获取:{q.HintLevel1.TrimEnd('。')}"
+                : "";
+            sb.AppendLine($"- {pin}{bundleTag}{q.Title}{stock}{npcPart}{acquirePart}");
         }
     }
 
@@ -157,6 +200,7 @@ public static class PromptContextBuilder
             return;
 
         sb.AppendLine($"【今日可送礼的关注 NPC（共{focusNpcs.Count}人）】");
+        var sharedGiftAllocations = new List<(string GiftName, int TotalStock, string NpcName)>();
         foreach (var npc in focusNpcs)
         {
             string bday = npc.IsBirthdayToday
@@ -169,7 +213,11 @@ public static class PromptContextBuilder
             {
                 string src = string.IsNullOrWhiteSpace(preferred.SourceLabel) ? "背包" : preferred.SourceLabel;
                 string loveTag = preferred.IsLoved ? "最爱," : "";
-                readyGift = $"{preferred.DisplayName}({loveTag}{src})";
+                int totalStock = GetTotalStockForGift(npc, preferred.DisplayName);
+                string stockTag = totalStock > 0 ? $"存{totalStock}," : "";
+                readyGift = $"{preferred.DisplayName}({stockTag}{loveTag}{src})";
+                if (totalStock > 0)
+                    sharedGiftAllocations.Add((preferred.DisplayName, totalStock, npc.DisplayName));
                 if (cautioned is not null)
                     readyGift += $" [慎送:{cautioned.DisplayName}-{cautioned.CautionReason}]";
             }
@@ -217,5 +265,42 @@ public static class PromptContextBuilder
                 sb.AppendLine($"- {npc.DisplayName}{bday}({npc.FriendshipHearts}心,{weekQuota})：可送:{readyGift}");
             }
         }
+
+        // 若多位关注 NPC 共用同一推荐礼且全图总库存不足，显式点名库存上限，防止模型“1个黄水晶安排送2人”
+        var shortages = sharedGiftAllocations
+            .GroupBy(x => x.GiftName, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (GiftName: g.Key, Stock: g.Max(x => x.TotalStock), Npcs: g.Select(x => x.NpcName).Distinct().ToList()))
+            .Where(x => x.Stock > 0 && x.Npcs.Count > x.Stock)
+            .ToList();
+        if (shortages.Count > 0)
+        {
+            var notes = shortages.Select(s => $"{s.GiftName}全图仅存{s.Stock}个({string.Join("/", s.Npcs)}共用，最多送{s.Stock}人)");
+            sb.AppendLine($"【库存共享限制】{string.Join("；", notes)}，严禁超库存分配！");
+        }
+    }
+
+    internal static int GetTotalStockForGift(NpcProfile npc, string giftName)
+    {
+        if (string.IsNullOrWhiteSpace(giftName))
+            return 0;
+
+        int sum = 0;
+        if (npc.BackpackGifts is not null)
+        {
+            foreach (var g in npc.BackpackGifts)
+            {
+                if (string.Equals(g.DisplayName, giftName, StringComparison.OrdinalIgnoreCase) && g.Count > 0)
+                    sum += g.Count;
+            }
+        }
+        if (npc.StorageGifts is not null)
+        {
+            foreach (var g in npc.StorageGifts)
+            {
+                if (string.Equals(g.DisplayName, giftName, StringComparison.OrdinalIgnoreCase) && g.Count > 0)
+                    sum += g.Count;
+            }
+        }
+        return sum;
     }
 }

@@ -87,7 +87,12 @@ public sealed class AdvisorRuleEngine
             }
         }
 
-        // 4. 每日活动倾向（种植 / 下矿 / 钓鱼）
+        // 4. 跨季长线里程碑（每天最多 1 条当下最紧迫的确定性提醒，已解锁自动静默）
+        var longTermTip = LongTermMilestoneTracker.BuildPrimaryTip(ctx);
+        if (longTermTip is not null)
+            tips.Add(longTermTip);
+
+        // 5. 每日活动倾向（种植 / 下矿 / 钓鱼）
         tips.Add(BuildActivityRecommendation(ctx));
 
         return tips.OrderByDescending(t => t.Priority).ToList();
@@ -323,6 +328,7 @@ public sealed class AdvisorRuleEngine
 
     /// <summary>
     /// 评估物品作为普通日常礼物的「惜售/冲突」原因；返回空字符串表示可放心日常送。
+    /// 当博物馆（仅需1个）/ 社区中心献祭 / 进行中任务有足够富余库存（总库存 > 所需数量）时，不再误判为冲突。
     /// </summary>
     public static string EvaluateGiftCaution(
         string bareItemId,
@@ -331,22 +337,40 @@ public sealed class AdvisorRuleEngine
         bool isBook,
         bool neededForBundle,
         bool neededForMuseum,
-        bool neededForActiveQuest)
+        bool neededForActiveQuest,
+        int bundleNeededCount = 1,
+        int questNeededCount = 1)
     {
-        if (neededForBundle)
-            return "献祭缺";
-        if (neededForMuseum)
-            return "未捐博物馆";
-        if (isBook)
-            return "技能书";
-        if (neededForActiveQuest)
-            return "任务用";
         if (!string.IsNullOrWhiteSpace(bareItemId) && RarePreciousItemIds.Contains(bareItemId))
             return "稀有贵重";
+        if (isBook)
+            return "技能书";
+        if (neededForBundle && totalOwnedAcrossAllContainers <= Math.Max(1, bundleNeededCount))
+            return "献祭缺";
+        if (neededForMuseum && totalOwnedAcrossAllContainers <= 1)
+            return "未捐博物馆";
+        if (neededForActiveQuest && totalOwnedAcrossAllContainers <= Math.Max(1, questNeededCount))
+            return "任务用";
         if (baseSellPrice >= 500 && totalOwnedAcrossAllContainers <= 1)
             return "贵重独苗";
         return "";
     }
+
+    /// <summary>
+    /// 慎送原因的保护优先级（数值越小越容易替代/越优先作为兜底礼物）：
+    /// 0 = 无冲突安全礼；1 = 献祭缺/未捐博物馆；2 = 任务用；3 = 贵重独苗；4 = 技能书；5 = 稀有贵重。
+    /// </summary>
+    public static int GetCautionSeverity(string? cautionReason) => (cautionReason ?? "").Trim() switch
+    {
+        "" => 0,
+        "献祭缺" => 1,
+        "未捐博物馆" => 1,
+        "任务用" => 2,
+        "贵重独苗" => 3,
+        "技能书" => 4,
+        "稀有贵重" => 5,
+        _ => 2
+    };
 
     /// <summary>计算距下次生日的剩余天数（支持跨季与跨年，0=今天，-1=无效）。</summary>
     public static int CalculateDaysUntilBirthday(

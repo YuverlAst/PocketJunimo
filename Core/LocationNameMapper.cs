@@ -47,6 +47,16 @@ public static class LocationNameMapper
         ["SandyHouse"] = "绿洲商店",
         ["SkullCave"] = "头骨山洞",
         ["Sewer"] = "下水道",
+        ["BugLand"] = "突变虫穴",
+        ["WitchSwamp"] = "女巫沼泽",
+        ["Submarine"] = "夜市潜艇",
+        ["BeachNightMarket"] = "夜市海滩",
+        ["IslandSouth"] = "姜岛南部",
+        ["IslandWest"] = "姜岛西部",
+        ["IslandNorth"] = "姜岛北部",
+        ["IslandSouthEast"] = "姜岛东南",
+        ["IslandSouthEastCave"] = "海盗湾",
+        ["Caldera"] = "火山口",
         ["Tent"] = "莱纳斯帐篷",
         ["Sunroom"] = "卡洛琳温室"
     };

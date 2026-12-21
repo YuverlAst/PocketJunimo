@@ -410,15 +410,42 @@ public sealed class AdvisorCoreTests
     [Fact]
     public void EvaluateGiftCaution_FlagsBundleMuseumBooksQuestsRareAndUniqueValuables()
     {
-        Assert.Equal("献祭缺", AdvisorRuleEngine.EvaluateGiftCaution("140", 3, 105, false, neededForBundle: true, neededForMuseum: false, neededForActiveQuest: false));
-        Assert.Equal("未捐博物馆", AdvisorRuleEngine.EvaluateGiftCaution("82", 1, 50, false, neededForBundle: false, neededForMuseum: true, neededForActiveQuest: false));
-        Assert.Equal("技能书", AdvisorRuleEngine.EvaluateGiftCaution("SkillBook_2", 1, 250, isBook: true, neededForBundle: false, neededForMuseum: false, neededForActiveQuest: false));
-        Assert.Equal("任务用", AdvisorRuleEngine.EvaluateGiftCaution("143", 2, 200, false, neededForBundle: false, neededForMuseum: false, neededForActiveQuest: true));
+        // 库存 <= 需求数时拦截；有富余库存（总库存 > 需求数）时不再误伤
+        Assert.Equal("献祭缺", AdvisorRuleEngine.EvaluateGiftCaution("140", 1, 105, false, neededForBundle: true, neededForMuseum: false, neededForActiveQuest: false, bundleNeededCount: 1));
+        Assert.Equal("", AdvisorRuleEngine.EvaluateGiftCaution("140", 3, 105, false, neededForBundle: true, neededForMuseum: false, neededForActiveQuest: false, bundleNeededCount: 1));
+        Assert.Equal("献祭缺", AdvisorRuleEngine.EvaluateGiftCaution("24", 5, 35, false, neededForBundle: true, neededForMuseum: false, neededForActiveQuest: false, bundleNeededCount: 5));
+
+        // 博物馆只需要 1 个：仅剩 1 个时提示「未捐博物馆」，有 2 个及以上可放心当礼物送
+        Assert.Equal("未捐博物馆", AdvisorRuleEngine.EvaluateGiftCaution("66", 1, 100, false, neededForBundle: false, neededForMuseum: true, neededForActiveQuest: false));
+        Assert.Equal("", AdvisorRuleEngine.EvaluateGiftCaution("66", 5, 100, false, neededForBundle: false, neededForMuseum: true, neededForActiveQuest: false));
+
+        // 技能书、稀有贵重无论几个都保持最高保护
+        Assert.Equal("技能书", AdvisorRuleEngine.EvaluateGiftCaution("SkillBook_2", 3, 250, isBook: true, neededForBundle: false, neededForMuseum: false, neededForActiveQuest: false));
         Assert.Equal("稀有贵重", AdvisorRuleEngine.EvaluateGiftCaution("74", 5, 2000, false, neededForBundle: false, neededForMuseum: false, neededForActiveQuest: false));
+
+        Assert.Equal("任务用", AdvisorRuleEngine.EvaluateGiftCaution("143", 1, 200, false, neededForBundle: false, neededForMuseum: false, neededForActiveQuest: true, questNeededCount: 1));
+        Assert.Equal("", AdvisorRuleEngine.EvaluateGiftCaution("143", 3, 200, false, neededForBundle: false, neededForMuseum: false, neededForActiveQuest: true, questNeededCount: 1));
+
         Assert.Equal("贵重独苗", AdvisorRuleEngine.EvaluateGiftCaution("72", totalOwnedAcrossAllContainers: 1, baseSellPrice: 750, false, false, false, false));
         // 同款高价物品库存 >= 2 且无其他冲突时，可放心日常送
         Assert.Equal("", AdvisorRuleEngine.EvaluateGiftCaution("72", totalOwnedAcrossAllContainers: 2, baseSellPrice: 750, false, false, false, false));
         Assert.Equal("", AdvisorRuleEngine.EvaluateGiftCaution("66", totalOwnedAcrossAllContainers: 1, baseSellPrice: 100, false, false, false, false));
+    }
+
+    [Fact]
+    public void RemoteGiftExtractor_CautionedFallback_PrefersEasyItemsOverSkillBook()
+    {
+        var storage = new List<GiftMatchItem>
+        {
+            new() { DisplayName = "怪物图鉴", IsLoved = true, CautionReason = "技能书", SourceLabel = "农舍箱子#2" },
+            new() { DisplayName = "紫水晶", IsLoved = true, CautionReason = "未捐博物馆", SourceLabel = "农舍箱子#2" },
+            new() { DisplayName = "甜豌豆", IsLoved = false, CautionReason = "献祭缺", SourceLabel = "农舍箱子" }
+        };
+
+        var picked = RemoteGiftExtractor.SelectBestExtractableGift(storage, out _);
+
+        Assert.NotNull(picked);
+        Assert.Equal("紫水晶", picked!.DisplayName);
     }
 
     [Fact]
@@ -823,7 +850,7 @@ public sealed class AdvisorCoreTests
         Assert.Contains("[当前不可见(需≥2心且10:00开门)，最早12:00去煤矿森林可遇，此前切勿安排]", prompt);
         Assert.DoesNotContain("现于莉亚小屋", prompt);
         Assert.Contains("每步必须以具体游戏参考时间开头", prompt);
-        Assert.Contains("拿礼因果闭环", prompt);
+        Assert.Contains("严禁在出门准备步骤提前列要带哪些礼物", prompt);
         Assert.Contains("严禁安排去标有[当前不可见]或[今日全程不可见]的 NPC", prompt);
     }
 

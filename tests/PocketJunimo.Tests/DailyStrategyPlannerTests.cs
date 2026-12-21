@@ -1,0 +1,161 @@
+using PocketJunimo.AI;
+using PocketJunimo.Core;
+using Xunit;
+
+namespace PocketJunimo.Tests;
+
+public class DailyStrategyPlannerTests
+{
+    [Fact]
+    public void FestivalDay_AddsHard2200BoundaryAndSkipsIndoorNpcs()
+    {
+        var ctx = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "summer",
+            DayOfMonth = 11,
+            TimeOfDay = 600,
+            IsFestivalToday = true,
+            FestivalName = "夏威夷宴会"
+        };
+        var npcs = new List<NpcProfile>
+        {
+            new()
+            {
+                InternalName = "Abigail",
+                DisplayName = "阿比盖尔",
+                IsTracked = true,
+                CanGiftToday = true,
+                CanMeetNow = false,
+                StorageGifts = new() { new GiftMatchItem { DisplayName = "黄水晶", Count = 1, SourceLabel = "农舍箱子" } }
+            }
+        };
+
+        var plan = DailyStrategyPlanner.Build(ctx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), npcs);
+
+        Assert.Contains(plan.HardBoundaries, b => b.Contains("22:00") && b.Contains("严禁安排节后行程"));
+        Assert.Empty(plan.AllocatedNpcGifts);
+        Assert.Contains(plan.P3SkippedNpcs, s => s.DisplayName == "阿比盖尔");
+
+        string offline = plan.BuildOfflineRouteAdvice(ctx);
+        Assert.Contains("夏威夷宴会", offline);
+        Assert.Contains("22:00", offline);
+    }
+
+    [Fact]
+    public void RainySeason_RecommendsAccurateFishingSpotAndNoWateringBoundary()
+    {
+        var springRain = new DayContextSnapshot { Year = 1, Season = "spring", DayOfMonth = 6, TimeOfDay = 610, IsRaining = true };
+        var springPlan = DailyStrategyPlanner.Build(springRain, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.Contains(springPlan.HardBoundaries, b => b.Contains("免浇水"));
+        Assert.Contains("鲶鱼", springPlan.BestFishingSpotHint);
+        Assert.Contains("河流", springPlan.BestFishingSpotHint);
+
+        var summerRain = new DayContextSnapshot { Year = 1, Season = "summer", DayOfMonth = 9, TimeOfDay = 650, IsRaining = true, IsLightning = true };
+        var summerPlan = DailyStrategyPlanner.Build(summerRain, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.Contains("海滩", summerPlan.BestFishingSpotHint);
+        Assert.Contains("鲟鱼", summerPlan.BestFishingSpotHint);
+
+        var winterMarket = new DayContextSnapshot { Year = 1, Season = "winter", DayOfMonth = 15, TimeOfDay = 1600 };
+        var winterPlan = DailyStrategyPlanner.Build(winterMarket, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.Contains("夜市潜艇", winterPlan.BestFishingSpotHint);
+        Assert.Contains("夜市", winterPlan.P1MainAxis);
+    }
+
+    [Fact]
+    public void SharedGiftStock_AllocatesUniquelyByPriorityAndFallsBackToSecondGift()
+    {
+        var ctx = new DayContextSnapshot { Year = 1, Season = "summer", DayOfMonth = 7, TimeOfDay = 700 };
+        var npcs = new List<NpcProfile>
+        {
+            new()
+            {
+                InternalName = "Abigail",
+                DisplayName = "阿比盖尔",
+                IsTracked = true,
+                CanGiftToday = true,
+                CanMeetNow = true,
+                CurrentLocationInternalName = "Town",
+                CurrentLocationName = "鹈鹕镇广场",
+                StorageGifts = new()
+                {
+                    new GiftMatchItem { DisplayName = "黄水晶", Count = 1, SourceLabel = "农舍箱子#2" }
+                }
+            },
+            new()
+            {
+                InternalName = "Penny",
+                DisplayName = "潘妮",
+                IsTracked = true,
+                IsBirthdayToday = true,
+                CanGiftToday = true,
+                CanMeetNow = true,
+                CurrentLocationInternalName = "Town",
+                CurrentLocationName = "鹈鹕镇广场",
+                StorageGifts = new()
+                {
+                    new GiftMatchItem { DisplayName = "黄水晶", Count = 1, SourceLabel = "农舍箱子#2" }
+                }
+            }
+        };
+
+        var plan = DailyStrategyPlanner.Build(ctx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), npcs);
+
+        // 潘妮今日生日优先级更高，唯一拿走黄水晶；阿比盖尔自动转入 P3 跳过，绝不超库存分配
+        Assert.Single(plan.AllocatedNpcGifts);
+        Assert.Equal("潘妮", plan.AllocatedNpcGifts[0].Npc.DisplayName);
+        Assert.Contains(plan.P3SkippedNpcs, s => s.DisplayName == "阿比盖尔" && s.Reason.Contains("库存"));
+
+        // 若阿比盖尔有第二个无冲突礼物，则自动改配第二个
+        npcs[0].StorageGifts.Add(new GiftMatchItem { DisplayName = "南瓜", Count = 2, IsLoved = true, SourceLabel = "农舍箱子#1" });
+        var plan2 = DailyStrategyPlanner.Build(ctx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), npcs);
+        Assert.Equal(2, plan2.AllocatedNpcGifts.Count);
+        Assert.Contains(plan2.AllocatedNpcGifts, a => a.Npc.DisplayName == "潘妮" && a.Gift.DisplayName == "黄水晶");
+        Assert.Contains(plan2.AllocatedNpcGifts, a => a.Npc.DisplayName == "阿比盖尔" && a.Gift.DisplayName == "南瓜");
+    }
+
+    [Fact]
+    public void StageFocusAndDeadlines_DistinguishYear1VsYear2AndJojaRoute()
+    {
+        var y1Spring = new DayContextSnapshot { Year = 1, Season = "spring", DayOfMonth = 10, TimeOfDay = 600 };
+        var p1 = DailyStrategyPlanner.Build(y1Spring, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.Contains("草莓", p1.SeasonStageFocus);
+        Assert.Contains("扩背包", p1.SeasonStageFocus);
+
+        var y2Spring = new DayContextSnapshot { Year = 2, Season = "spring", DayOfMonth = 10, TimeOfDay = 600 };
+        var p2 = DailyStrategyPlanner.Build(y2Spring, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.DoesNotContain("扩背包", p2.SeasonStageFocus);
+
+        var y1Summer14 = new DayContextSnapshot { Year = 1, Season = "summer", DayOfMonth = 14, TimeOfDay = 600 };
+        var pSummer = DailyStrategyPlanner.Build(y1Summer14, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.Contains(pSummer.PlantingDeadlineNotes, n => n.Contains("蓝莓") && n.Contains("夏15日"));
+
+        var jojaCtx = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "fall",
+            DayOfMonth = 5,
+            TimeOfDay = 600,
+            IsJojaRoute = true,
+            MissingBundleItemIds = new HashSet<string> { "24" },
+            ReadyBundleItems = new List<BundleExtractItem> { new() { DisplayName = "防风草", RequiredCount = 1 } }
+        };
+        var jojaPlan = DailyStrategyPlanner.Build(jojaCtx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.DoesNotContain(jojaPlan.P2OnTheWay, x => x.Contains("社区中心"));
+
+        string prioPrompt = PromptContextBuilder.BuildUserPrompt(
+            AiPromptPreset.PriorityAndBundle, jojaCtx, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.DoesNotContain("【献祭缺口】", prioPrompt);
+
+        // 任何季节阶段侧重都不得假设玩家已在做某事（禁用“继续”）
+        foreach (string s in new[] { "spring", "summer", "fall", "winter" })
+        {
+            foreach (int d in new[] { 5, 13, 16, 24 })
+            {
+                string focus = DailyStrategyPlanner.BuildSeasonStageFocus(1, s, d, false);
+                Assert.DoesNotContain("继续", focus);
+            }
+        }
+        Assert.Contains("严禁假设玩家已经在做输入未提及的事", PromptContextBuilder.SystemPrompt);
+    }
+}

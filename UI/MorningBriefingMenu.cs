@@ -205,6 +205,13 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
     public override void performHoverAction(int x, int y)
     {
+        if (Game1.options.gamepadControls)
+        {
+            _npcLineHovered = false;
+            _homeHovered = false;
+            return;
+        }
+
         _npcLineHovered = _focusNpcs.Count > 1 && !_npcLineBounds.IsEmpty && _npcLineBounds.Contains(x, y);
         _homeHovered = !_homeButton.IsEmpty && _homeButton.Contains(x, y);
 

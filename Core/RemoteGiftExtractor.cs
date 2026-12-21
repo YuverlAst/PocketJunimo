@@ -19,7 +19,8 @@ public static class RemoteGiftExtractor
     {
         topCautionedGift = storageGifts
             .Where(g => g.IsCautioned)
-            .OrderByDescending(g => g.IsLoved)
+            .OrderBy(g => AdvisorRuleEngine.GetCautionSeverity(g.CautionReason))
+            .ThenByDescending(g => g.IsLoved)
             .ThenByDescending(g => g.Quality)
             .ThenBy(g => g.DisplayName, StringComparer.CurrentCulture)
             .FirstOrDefault();
@@ -205,5 +206,230 @@ public static class RemoteGiftExtractor
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// 批量原子提取仓库中可交社区中心献祭的材料到玩家背包：
+    /// 严守“先入背包成功再扣原箱”，背包满立即停止且不丢物；联机房主全图权威扣减，客机仅提取同图箱子。
+    /// </summary>
+    public static void TryExtractBundleItems(
+        IReadOnlyList<BundleExtractItem> bundleItems,
+        Action<bool, string> onCompleted)
+    {
+        if (bundleItems is null || bundleItems.Count == 0)
+        {
+            onCompleted(false, "仓库暂无可提取的献祭材料");
+            return;
+        }
+
+        // 多人客机：安全过滤出同图箱子并顺序加锁提取
+        if (Game1.IsMultiplayer && !Game1.IsMasterGame)
+        {
+            int skippedRemote = 0;
+            var localEntries = new List<(BundleExtractItem Item, List<BundleChestStackRef> LocalStacks)>();
+            foreach (var b in bundleItems)
+            {
+                var localStacks = b.ChestStacks
+                    .Where(s => s.SourceLocationRef is GameLocation loc && ReferenceEquals(loc, Game1.currentLocation))
+                    .ToList();
+                if (localStacks.Count == 0)
+                    skippedRemote++;
+                else
+                    localEntries.Add((b, localStacks));
+            }
+
+            if (localEntries.Count == 0)
+            {
+                onCompleted(false, "联机客机仅支持提取同图箱子");
+                return;
+            }
+
+            int extracted = 0;
+            int skippedFull = 0;
+            int skippedLocked = 0;
+
+            void ProcessNextFarmhand(int idx)
+            {
+                if (idx >= localEntries.Count)
+                {
+                    onCompleted(extracted > 0, FormatBatchExtractResult(extracted, skippedFull, skippedLocked, skippedRemote));
+                    return;
+                }
+
+                var (bundleItem, stacks) = localEntries[idx];
+                int remaining = bundleItem.StillNeedCount;
+                ProcessFarmhandStack(stacks, 0, remaining, false, (itemExtracted, fullHit, lockHit) =>
+                {
+                    if (itemExtracted) extracted++;
+                    if (fullHit) skippedFull++;
+                    if (lockHit) skippedLocked++;
+                    if (fullHit)
+                    {
+                        onCompleted(extracted > 0, FormatBatchExtractResult(extracted, skippedFull, skippedLocked, skippedRemote));
+                        return;
+                    }
+                    ProcessNextFarmhand(idx + 1);
+                });
+            }
+
+            ProcessNextFarmhand(0);
+            return;
+        }
+
+        // 单机 / 联机房主：同步权威批量原子提取
+        int okCount = 0;
+        int fullCount = 0;
+        int lockCount = 0;
+
+        foreach (var bundleItem in bundleItems)
+        {
+            int remaining = bundleItem.StillNeedCount;
+            if (remaining <= 0)
+                continue;
+
+            bool gotAnyForThisItem = false;
+            bool hitFull = false;
+
+            foreach (var stackRef in bundleItem.ChestStacks)
+            {
+                if (remaining <= 0)
+                    break;
+                if (stackRef.SourceChestRef is not Chest chest || stackRef.SourceItemRef is not Item sourceItem)
+                    continue;
+                if (Game1.IsMultiplayer && chest.mutex.IsLocked())
+                {
+                    lockCount++;
+                    continue;
+                }
+
+                int taken = ExecuteAtomicStackExtract(chest, sourceItem, remaining, out bool backpackFull);
+                if (taken > 0)
+                {
+                    remaining -= taken;
+                    gotAnyForThisItem = true;
+                }
+                if (backpackFull)
+                {
+                    hitFull = true;
+                    break;
+                }
+            }
+
+            if (gotAnyForThisItem)
+                okCount++;
+            if (hitFull)
+            {
+                fullCount++;
+                break;
+            }
+        }
+
+        onCompleted(okCount > 0, FormatBatchExtractResult(okCount, fullCount, lockCount, 0));
+    }
+
+    private static void ProcessFarmhandStack(
+        List<BundleChestStackRef> stacks,
+        int stackIdx,
+        int remaining,
+        bool gotAny,
+        Action<bool, bool, bool> done)
+    {
+        if (remaining <= 0 || stackIdx >= stacks.Count)
+        {
+            done(gotAny, false, false);
+            return;
+        }
+
+        var stackRef = stacks[stackIdx];
+        if (stackRef.SourceChestRef is not Chest chest || stackRef.SourceItemRef is not Item sourceItem)
+        {
+            ProcessFarmhandStack(stacks, stackIdx + 1, remaining, gotAny, done);
+            return;
+        }
+
+        if (chest.mutex.IsLocked())
+        {
+            done(gotAny, false, true);
+            return;
+        }
+
+        chest.mutex.RequestLock(
+            acquired: () =>
+            {
+                int taken = 0;
+                bool full = false;
+                try
+                {
+                    taken = ExecuteAtomicStackExtract(chest, sourceItem, remaining, out full);
+                }
+                finally
+                {
+                    chest.mutex.ReleaseLock();
+                }
+
+                if (full)
+                {
+                    done(gotAny || taken > 0, true, false);
+                    return;
+                }
+
+                ProcessFarmhandStack(stacks, stackIdx + 1, remaining - taken, gotAny || taken > 0, done);
+            },
+            failed: () => done(gotAny, false, true));
+    }
+
+    private static int ExecuteAtomicStackExtract(Chest chest, Item sourceItem, int maxTake, out bool backpackFull)
+    {
+        backpackFull = false;
+        if (maxTake <= 0)
+            return 0;
+
+        try
+        {
+            var items = chest.GetItemsForPlayer(Game1.player.UniqueMultiplayerID);
+            int idx = items.IndexOf(sourceItem);
+            if (idx < 0 || sourceItem.Stack <= 0)
+                return 0;
+
+            int take = Math.Min(maxTake, sourceItem.Stack);
+            Item extracted = sourceItem.getOne();
+            extracted.Stack = take;
+
+            if (!Game1.player.addItemToInventoryBool(extracted))
+            {
+                backpackFull = true;
+                return 0;
+            }
+
+            sourceItem.Stack -= take;
+            if (sourceItem.Stack <= 0)
+                items[idx] = null;
+            chest.clearNulls();
+            return take;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    public static string FormatBatchExtractResult(int extracted, int skippedFull, int skippedLocked, int skippedRemote)
+    {
+        if (extracted <= 0)
+        {
+            if (skippedFull > 0) return "背包已满，无法提取献祭材料";
+            if (skippedLocked > 0) return "箱子正被队友占用";
+            if (skippedRemote > 0) return "联机客机仅支持提取同图箱子";
+            return "未提取到献祭材料";
+        }
+
+        var notes = new List<string>();
+        if (skippedFull > 0) notes.Add("背包已满");
+        if (skippedLocked > 0) notes.Add("部分被队友占用");
+        if (skippedRemote > 0) notes.Add($"跳过远端{skippedRemote}项");
+
+        return notes.Count == 0
+            ? $"已提取 {extracted} 项献祭材料到背包"
+            : $"已提取 {extracted} 项({string.Join("，", notes)})";
     }
 }

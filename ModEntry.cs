@@ -354,6 +354,7 @@ public sealed class ModEntry : Mod
     {
         var dayCtx = _stateReader!.CaptureDayContext();
         var ownedItems = InventoryScanner.ScanAllOwnedItems();
+        dayCtx.ReadyBundleItems = _stateReader.BuildReadyBundleExtractItems(ownedItems);
         var tips = _ruleEngine!.BuildDailyTips(dayCtx);
         var quests = _stateReader.BuildQuestAdvices(_config, dayCtx, ownedItems);
         var npcs = _stateReader.BuildNpcProfiles(_config, ownedItems, dayCtx, quests);

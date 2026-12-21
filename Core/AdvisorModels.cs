@@ -23,7 +23,19 @@ public sealed class DayContextSnapshot
     public string CurrentLocationInternalName { get; set; } = "Farm";
     public string CurrentLocationName { get; set; } = "农场";
     public bool HasHorse { get; set; }
+    public bool IsJojaRoute { get; set; }
+    public bool HasMinecartsUnlocked { get; set; }
+    public bool HasGreenhouseUnlocked { get; set; }
+    public bool HasBusUnlocked { get; set; }
+    public bool IsCommunityCenterComplete { get; set; }
+    public bool HasIslandUnlocked { get; set; }
+    /// <summary>锅炉房未完成收集包摘要（如 "铁匠收集包(还差1格)"）。</summary>
+    public List<string> UncompletedBoilerBundles { get; set; } = new();
+    /// <summary>茶水间未完成收集包摘要（如 "夏季作物收集包(还差2格)"）。</summary>
+    public List<string> UncompletedPantryBundles { get; set; } = new();
     public HashSet<string> MissingBundleItemIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>社区中心当前未完成收集包中、已存于仓库且可立即提取交付的材料列表。</summary>
+    public List<BundleExtractItem> ReadyBundleItems { get; set; } = new();
     /// <summary>未来 7 天内即将到来的本季节点摘要（如 "4天后: 夏威夷宴会"）。</summary>
     public List<string> UpcomingMilestoneNotes { get; set; } = new();
 
@@ -46,6 +58,30 @@ public sealed class StorageHit
 {
     public string LocationLabel { get; set; } = "";
     public int Count { get; set; }
+}
+
+public sealed class BundleChestStackRef
+{
+    public string SourceLabel { get; set; } = "";
+    public int Stack { get; set; }
+    public int Quality { get; set; }
+    public object? SourceChestRef { get; set; }
+    public object? SourceLocationRef { get; set; }
+    public object? SourceItemRef { get; set; }
+}
+
+public sealed class BundleExtractItem
+{
+    public string AreaName { get; set; } = "";
+    public string BundleName { get; set; } = "";
+    public string ItemId { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public int RequiredCount { get; set; } = 1;
+    public int InBackpackCount { get; set; }
+    public int StillNeedCount => Math.Max(0, RequiredCount - InBackpackCount);
+    public int MinQuality { get; set; }
+    public string SourceLabel { get; set; } = "";
+    public List<BundleChestStackRef> ChestStacks { get; set; } = new();
 }
 
 public sealed class QuestAdvice

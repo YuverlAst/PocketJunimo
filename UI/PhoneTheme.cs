@@ -12,10 +12,10 @@ public sealed class ThemeMetrics
 {
     [JsonPropertyName("panelDock")] public string PanelDock { get; set; } = "left";
     [JsonPropertyName("panelMarginX")] public int PanelMarginX { get; set; } = 28;
-    [JsonPropertyName("panelWidth")] public int PanelWidth { get; set; } = 420;
-    [JsonPropertyName("panelMaxHeight")] public int PanelMaxHeight { get; set; } = 490;
-    [JsonPropertyName("briefingWidth")] public int BriefingWidth { get; set; } = 380;
-    [JsonPropertyName("briefingMaxHeight")] public int BriefingMaxHeight { get; set; } = 360;
+    [JsonPropertyName("panelWidth")] public int PanelWidth { get; set; } = 460;
+    [JsonPropertyName("panelMaxHeight")] public int PanelMaxHeight { get; set; } = 640;
+    [JsonPropertyName("briefingWidth")] public int BriefingWidth { get; set; } = 420;
+    [JsonPropertyName("briefingMaxHeight")] public int BriefingMaxHeight { get; set; } = 460;
     [JsonPropertyName("headerScale")] public float HeaderScale { get; set; } = 0.84f;
     [JsonPropertyName("tabScale")] public float TabScale { get; set; } = 0.84f;
     [JsonPropertyName("titleScale")] public float TitleScale { get; set; } = 0.86f;
@@ -114,10 +114,10 @@ public sealed class PhoneTheme
             Metrics.PanelDock = panelDock.ToLowerInvariant();
         }
 
-        if (panelWidth >= 320 && panelWidth <= 560)
+        if (panelWidth >= 320 && panelWidth <= 600)
         {
-            Metrics.PanelWidth = Math.Clamp(panelWidth, 360, 480);
-            Metrics.BriefingWidth = Math.Clamp(Metrics.PanelWidth - 30, 340, 440);
+            Metrics.PanelWidth = Math.Clamp(panelWidth, 360, 560);
+            Metrics.BriefingWidth = Math.Clamp(Metrics.PanelWidth - 36, 360, 500);
         }
 
         switch ((fontSizePreset ?? "").Trim().ToLowerInvariant())

@@ -1,0 +1,386 @@
+using System.Text;
+using PocketJunimo.AI;
+
+namespace PocketJunimo.Core;
+
+public sealed record PlannedNpcGift(
+    NpcProfile Npc,
+    GiftMatchItem Gift,
+    string LocationOrMeetText,
+    bool IsAvailableNow);
+
+public sealed record SkippedNpcEntry(
+    string DisplayName,
+    string Reason);
+
+public sealed class DailyStrategySkeleton
+{
+    public List<string> HardBoundaries { get; } = new();
+    public string SeasonStageFocus { get; set; } = "";
+    public string BestFishingSpotHint { get; set; } = "";
+    public List<string> P0MustDo { get; } = new();
+    public string P1MainAxis { get; set; } = "";
+    public List<PlannedNpcGift> AllocatedNpcGifts { get; } = new();
+    public List<string> P2OnTheWay { get; } = new();
+    public List<SkippedNpcEntry> P3SkippedNpcs { get; } = new();
+    public List<string> PlantingDeadlineNotes { get; } = new();
+
+    /// <summary>生成可直接展示给零 API 玩家的免费离线版「今日顺路动线」。</summary>
+    public string BuildOfflineRouteAdvice(DayContextSnapshot ctx)
+    {
+        var lines = new List<string>();
+
+        if (AllocatedNpcGifts.Count > 0)
+        {
+            var carry = AllocatedNpcGifts
+                .GroupBy(x => (
+                    Name: x.Gift.DisplayName,
+                    Source: string.IsNullOrWhiteSpace(x.Gift.SourceLabel) || x.Gift.SourceLabel == "背包"
+                        ? "背包已有"
+                        : x.Gift.SourceLabel))
+                .Select(g => $"{g.Key.Name}x{g.Count()}({g.Key.Source})");
+            lines.Add($"出门携带：{string.Join("、", carry)}");
+        }
+
+        string startClock = AdvisorRuleEngine.FormatTime(ctx.TimeOfDay);
+        if (ctx.IsFestivalToday)
+        {
+            string prep = ctx.IsRaining || ctx.Season == "winter"
+                ? "整理农舍与背包，备好节日物品"
+                : "收菜浇水并备好节日物品";
+            lines.Add($"{startClock} {prep}。");
+            lines.Add($"准点前往参加「{ctx.FestivalName}」（散场即跳 22:00 回农舍，勿排节后行程）。");
+        }
+        else
+        {
+            if (ctx.TimeOfDay < 900)
+            {
+                string morningTask = ctx.IsRaining || ctx.IsLightning || ctx.IsGreenRainToday
+                    ? "今日下雨免浇水，整理背包工具即可早出门"
+                    : (ctx.Season == "winter" ? "冬季室外免浇水，看电视整理工具后出门" : "先收菜浇水、看电视后整理背包出门");
+                lines.Add($"{startClock} {morningTask}。");
+            }
+
+            if (!string.IsNullOrWhiteSpace(P1MainAxis))
+            {
+                string axisTime = ctx.TimeOfDay < 830 ? "08:30" : startClock;
+                lines.Add($"{axisTime} 主轴：{P1MainAxis}。");
+            }
+
+            if (AllocatedNpcGifts.Count > 0)
+            {
+                var giftParts = AllocatedNpcGifts.Take(2).Select(a =>
+                    a.IsAvailableNow
+                        ? $"{a.LocationOrMeetText}遇{a.Npc.DisplayName}送{a.Gift.DisplayName}"
+                        : $"{a.LocationOrMeetText}送{a.Npc.DisplayName}{a.Gift.DisplayName}");
+                lines.Add($"顺路送礼：{string.Join("；", giftParts)}。");
+            }
+
+            if (!ctx.IsJojaRoute && ctx.ReadyBundleItems.Count > 0)
+            {
+                var sample = string.Join("、", ctx.ReadyBundleItems.Take(3).Select(b => b.DisplayName));
+                lines.Add($"顺路献祭：经过镇上可顺手交仓库已齐的 {sample}（共{ctx.ReadyBundleItems.Count}项）。");
+            }
+        }
+
+        if (P3SkippedNpcs.Count > 0)
+        {
+            string skips = string.Join("、", P3SkippedNpcs.Take(3).Select(s => $"{s.DisplayName}({s.Reason})"));
+            lines.Add($"今日可跳过：{skips}。");
+        }
+
+        return string.Join("\n", lines);
+    }
+}
+
+/// <summary>
+/// 确定性每日策略骨架规划器（纯逻辑，零游戏运行库依赖）：
+/// 先由代码算死硬边界、当季深层攻略侧重、最优钓鱼水域、共享礼物唯一预分配与 P0~P3 优先级骨架，
+/// 再交由 AI 润色串联（或直接供无 API 玩家免费离线使用）。
+/// </summary>
+public static class DailyStrategyPlanner
+{
+    public static DailyStrategySkeleton Build(
+        DayContextSnapshot ctx,
+        IReadOnlyList<ProgressiveTip> dailyTips,
+        IReadOnlyList<QuestAdvice> quests,
+        IReadOnlyList<NpcProfile> trackedNpcs)
+    {
+        var plan = new DailyStrategySkeleton();
+        string season = (ctx.Season ?? "spring").Trim().ToLowerInvariant();
+        bool isWetWeather = ctx.IsRaining || ctx.IsLightning || ctx.IsGreenRainToday;
+        int dayOfWeekNum = ctx.DayOfMonth % 7; // 0=周日, 3=周三, 5=周五, 6=周六
+
+        // 1. 硬边界层
+        if (ctx.IsFestivalToday)
+        {
+            string fest = string.IsNullOrWhiteSpace(ctx.FestivalName) ? "今日节日" : ctx.FestivalName;
+            plan.HardBoundaries.Add($"今日为节日「{fest}」，入场结束后会直接跳到22:00回农舍，严禁安排节后行程");
+        }
+        if (isWetWeather)
+            plan.HardBoundaries.Add("今日下雨免浇水，严禁叫玩家浇地浪费时间");
+        else if (season == "winter")
+            plan.HardBoundaries.Add("冬季室外无常规作物（仅温室/野种子需照料）");
+
+        plan.HardBoundaries.Add("24:00前收工回床（最迟02:00防晕倒）");
+
+        // 2. 当季深层阶段侧重 & 最优钓鱼水域 & 下种死线
+        plan.SeasonStageFocus = BuildSeasonStageFocus(ctx.Year, season, ctx.DayOfMonth, ctx.IsJojaRoute);
+        plan.BestFishingSpotHint = BuildBestFishingSpotHint(season, ctx.DayOfMonth, isWetWeather);
+        BuildPlantingDeadlines(plan.PlantingDeadlineNotes, season, ctx.DayOfMonth);
+
+        // 3. 确定性共享礼物唯一预分配（从源头彻底消灭“1个黄水晶分给2人”）
+        AllocateNpcGiftsDeterministically(ctx, trackedNpcs, plan);
+
+        // 4. P0 绝对限时 / 必做节点
+        if (ctx.IsGreenRainToday)
+            plan.P0MustDo.Add("绿雨日全年仅1天：优先带镰刀/斧头全图收苔藓与蕨菜");
+        if (ctx.IsFestivalToday)
+            plan.P0MustDo.Add($"准点参加节日「{ctx.FestivalName}」（节前只做农场内务/准备）");
+
+        foreach (var bdayAlloc in plan.AllocatedNpcGifts.Where(a => a.Npc.IsBirthdayToday))
+            plan.P0MustDo.Add($"今日{bdayAlloc.Npc.DisplayName}生日(8倍好感)：送{bdayAlloc.Gift.DisplayName}({bdayAlloc.LocationOrMeetText})");
+
+        if (ctx.IsBooksellerToday)
+            plan.P0MustDo.Add("今日书商来访（镇上右上高地），可顺路看技能书");
+        if (ctx.IsTravelingCartToday && !ctx.IsFestivalToday)
+            plan.P0MustDo.Add("今日猪车(煤矿森林 06:00-20:00)，顺路看献祭/稀有货");
+        if (dayOfWeekNum == 0 || dayOfWeekNum == 3)
+            plan.P0MustDo.Add("起床顺手看电视「酱料女王」学菜谱");
+        if (!isWetWeather && season != "winter" && ctx.TimeOfDay < 900)
+            plan.P0MustDo.Add("晴天晨间先收菜浇水、喂动物");
+
+        // 5. P1 今日核心主轴（一次只抓 1 个，附精确钓鱼水域或矿井目标）
+        plan.P1MainAxis = BuildP1MainAxis(ctx, season, isWetWeather, plan.BestFishingSpotHint, dailyTips);
+
+        // 6. P2 同方向顺路高性价比支线
+        if (!ctx.IsJojaRoute && ctx.ReadyBundleItems.Count > 0 && !ctx.IsFestivalToday)
+        {
+            string items = string.Join("、", ctx.ReadyBundleItems.Take(3).Select(b => b.DisplayName));
+            plan.P2OnTheWay.Add($"社区中心可交材料已齐({ctx.ReadyBundleItems.Count}项：{items})，经过镇上顺手交");
+        }
+
+        foreach (var alloc in plan.AllocatedNpcGifts.Where(a => !a.Npc.IsBirthdayToday))
+        {
+            string quota = $"本周{Math.Min(alloc.Npc.GiftsThisWeek, 2)}/2";
+            string src = string.IsNullOrWhiteSpace(alloc.Gift.SourceLabel) ? "背包" : alloc.Gift.SourceLabel;
+            string loveTag = alloc.Gift.IsLoved ? "最爱," : "";
+            plan.P2OnTheWay.Add($"送{alloc.Npc.DisplayName}({quota})：{alloc.Gift.DisplayName}({loveTag}{src}) @ {alloc.LocationOrMeetText}");
+        }
+
+        foreach (var q in quests.Take(2))
+        {
+            if (string.IsNullOrWhiteSpace(q.TargetItemName))
+                continue;
+            if (q.TotalOwned >= q.RequiredCount && !string.IsNullOrWhiteSpace(q.TargetNpcDisplayName))
+                plan.P2OnTheWay.Add($"任务「{q.Title}」物品已齐，顺路交与{q.TargetNpcDisplayName}");
+            else if (!string.IsNullOrWhiteSpace(q.HintLevel1))
+                plan.P2OnTheWay.Add($"任务「{q.Title}」缺{q.TargetItemName}x{q.RequiredCount}（{q.HintLevel1.TrimEnd('。')}）");
+        }
+
+        return plan;
+    }
+
+    private static string BuildP1MainAxis(
+        DayContextSnapshot ctx,
+        string season,
+        bool isWetWeather,
+        string fishingSpotHint,
+        IReadOnlyList<ProgressiveTip> dailyTips)
+    {
+        if (ctx.IsGreenRainToday)
+            return "全图割苔藓/砍怪树收集1.6限定资源";
+        if (ctx.IsFestivalToday)
+            return $"以「{ctx.FestivalName}」为主，节前做轻度内务";
+        if (season == "winter" && ctx.DayOfMonth is >= 15 and <= 17 && ctx.TimeOfDay >= 1500)
+            return "17:00后前往海滩夜市与潜艇钓鱼（水滴鱼/珍珠）";
+        if (isWetWeather)
+            return $"趁免浇水优先钓鱼：{fishingSpotHint}";
+        if (ctx.DailyLuck >= 0.02 && ctx.Stamina >= 120)
+            return "好运日优先下矿冲层（每5层开电梯，攒矿石造洒水器/升工具）";
+        if (ctx.DailyLuck <= -0.02 || ctx.Stamina < 90)
+            return "运势/体力偏低不硬冲矿，优先镇上跑腿、社交送礼、采集或整理农场";
+
+        var actTip = dailyTips.FirstOrDefault(t => t.Id.StartsWith("ACT-", StringComparison.OrdinalIgnoreCase));
+        if (actTip is not null)
+            return $"{actTip.Title}（{actTip.Level1.TrimEnd('。')}）";
+
+        return $"常规推进：按需钓鱼（{fishingSpotHint}）或矿井推进5层";
+    }
+
+    public static string BuildBestFishingSpotHint(string season, int day, bool isWetWeather) => season switch
+    {
+        "spring" => isWetWeather
+            ? "春雨天必去鹈鹕镇/煤矿森林河流（全天高价鲶鱼）"
+            : "春晴天首选山区湖泊（大口黑鲈稳健、鲤鱼补体力）",
+        "summer" => "夏季首选海滩（晴天12:00-16:00河豚、18:00后大海参、全天金枪鱼/比目鱼）；长远收集去山区湖泊（06:00-19:00鲟鱼）",
+        "fall" => isWetWeather
+            ? "秋雨天首选河流（全天鲶鱼+12:00后大眼鱼）或16:00后海滩（鳗鱼）"
+            : "秋晴天首选河流（虎纹鳟鱼/鲑鱼）或秘密森林（木跃鱼）",
+        "winter" => day is >= 15 and <= 17
+            ? "冬季夜市(15~17日)17:00后必去夜市潜艇（水滴鱼/珍珠）；白天选山区湖泊（鲟鱼）"
+            : "冬季首选山区湖泊（06:00-19:00鲟鱼最稳）",
+        _ => "优先选择当季高收益水域"
+    };
+
+    public static string BuildSeasonStageFocus(int year, string season, int day, bool isJojaRoute)
+    {
+        if (year <= 1)
+        {
+            return season switch
+            {
+                "spring" when day <= 12 => "Y1春初：种土豆/防风草攒钱备春13复活节买草莓；前期花钱可优先考虑扩背包(2000g)与鱼竿",
+                "spring" when day == 13 => "Y1春13复活节：可带足现金买草莓种子，当晚种下能收两波",
+                "spring" when day <= 19 => "Y1春中：15~18日树莓季可捡体力粮；下矿攒铜铁可为后续洒水器打底",
+                "spring" => "Y1春末：勿再种长周期作物，可留现金备战夏季1日蓝莓/甜瓜",
+                "summer" when day <= 15 => "Y1夏初：主力可选蓝莓(最晚15日种)与甜瓜(最晚16日种)；矿井40~80层可攒铁金造优质洒水器，若计划秋季酿酒可给橡树挂采集器",
+                "summer" => "Y1夏中后：勿再补种长周期作物；矿井80层可拿金矿造洒水器，若计划秋季酿酒可提前给橡树挂采集器",
+                "fall" when day <= 15 => isJojaRoute
+                    ? "Y1秋初：主力可选蔓越莓与南瓜(最晚15日种)；8~11日黑莓季可捡体力粮，可铺小桶/罐头瓶提收益"
+                    : "Y1秋初：主力可选蔓越莓与南瓜(最晚15日种)；8~11日黑莓季可捡体力粮，可铺加工并争取入冬前修好温室",
+                "fall" => isJojaRoute
+                    ? "Y1秋末：勿再种长周期作物；可整理加工产线，准备迎接冬季工具升级期"
+                    : "Y1秋末：勿再种长周期作物；可收尾茶水间献祭修温室，准备迎接冬季基建期",
+                "winter" when day is >= 15 and <= 17 => "Y1冬夜市(15~17日)：每晚17:00后可逛海滩夜市与潜艇钓鱼，白天适合升工具或下矿120层",
+                "winter" => "Y1冬：室外免浇水，适合集中升级水壶/锄头、冲矿120层拿骷髅钥匙并规划来年布局",
+                _ => "均衡推进农场、矿井与社交"
+            };
+        }
+
+        return season switch
+        {
+            "spring" => "成熟期春季：稳步扩张高价值作物/酿酒产能，兼顾社交与长线收集",
+            "summer" => "成熟期夏季：高产季优先维护酿酒/杨桃蓝莓产线与深层探矿",
+            "fall" => "成熟期秋季：丰收季冲加工产能与稀有收集",
+            "winter" => "成熟期冬季：趁休耕优化农场布局、升级工具与探索头骨山洞/姜岛",
+            _ => "按当前目标稳步推进"
+        };
+    }
+
+    private static void BuildPlantingDeadlines(List<string> notes, string season, int day)
+    {
+        switch (season)
+        {
+            case "spring":
+                if (day is >= 13 and <= 16)
+                    notes.Add($"花椰菜(12天)最晚春16日下种（距今{16 - day}天）");
+                if (day is >= 19 and <= 22)
+                    notes.Add($"土豆(6天)最晚春22日下种（距今{22 - day}天）");
+                break;
+            case "summer":
+                if (day is >= 12 and <= 15)
+                    notes.Add($"蓝莓(13天)最晚夏15日下种（距今{15 - day}天）");
+                if (day is >= 13 and <= 16)
+                    notes.Add($"甜瓜(12天)最晚夏16日下种（距今{16 - day}天）");
+                break;
+            case "fall":
+                if (day is >= 12 and <= 15)
+                    notes.Add($"南瓜(13天)最晚秋15日下种（距今{15 - day}天）");
+                if (day is >= 18 and <= 21)
+                    notes.Add($"蔓越莓(7天)最晚秋21日下种（距今{21 - day}天）");
+                break;
+        }
+    }
+
+    private static void AllocateNpcGiftsDeterministically(
+        DayContextSnapshot ctx,
+        IReadOnlyList<NpcProfile> trackedNpcs,
+        DailyStrategySkeleton plan)
+    {
+        if (trackedNpcs is null || trackedNpcs.Count == 0)
+            return;
+
+        bool isLateWeek = ctx.DayOfMonth % 7 is 5 or 6;
+        var candidates = trackedNpcs
+            .Where(n => (n.IsTracked || n.IsBirthdayToday) && (n.CanGiftToday || n.IsBirthdayToday))
+            .OrderByDescending(n => n.IsBirthdayToday)
+            .ThenByDescending(n => isLateWeek && n.GiftsThisWeek < 2)
+            .ThenByDescending(n => n.CanMeetNow)
+            .ThenByDescending(n => n.HasSafeOwnedGift && n.HasOwnedLovedGift)
+            .ThenByDescending(n => n.HasSafeOwnedGift)
+            .ThenBy(n => n.GiftsThisWeek)
+            .Take(6)
+            .ToList();
+
+        if (candidates.Count == 0)
+            return;
+
+        // 统计每件安全礼物的全图总库存（用于唯一预分配，防止同一件仅存1个的礼物被分给多人）
+        var remainingStock = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var npc in candidates)
+        {
+            foreach (var g in npc.BackpackGifts.Concat(npc.StorageGifts))
+            {
+                if (string.IsNullOrWhiteSpace(g.DisplayName))
+                    continue;
+                int total = PromptContextBuilder.GetTotalStockForGift(npc, g.DisplayName);
+                if (total > 0 && (!remainingStock.TryGetValue(g.DisplayName, out int prev) || total > prev))
+                    remainingStock[g.DisplayName] = total;
+            }
+        }
+
+        foreach (var npc in candidates)
+        {
+            if (!npc.CanMeetNow && npc.IsUnreachableToday)
+            {
+                plan.P3SkippedNpcs.Add(new SkippedNpcEntry(npc.DisplayName, string.IsNullOrWhiteSpace(npc.AccessBlockReason) ? "今日不可见" : npc.AccessBlockReason));
+                continue;
+            }
+
+            // 节日当天只对今日生日或当前就在户外的 NPC 保留轻度提醒，其余常规室内送礼跳过
+            if (ctx.IsFestivalToday && !npc.IsBirthdayToday && !npc.CanMeetNow)
+            {
+                plan.P3SkippedNpcs.Add(new SkippedNpcEntry(npc.DisplayName, "节日当天略过"));
+                continue;
+            }
+
+            var safeGifts = npc.BackpackGifts
+                .Concat(npc.StorageGifts)
+                .Where(g => !g.IsCautioned)
+                .OrderByDescending(g => g.IsLoved)
+                .ThenByDescending(g => g.SourceLabel == "背包")
+                .ThenByDescending(g => g.Quality)
+                .ToList();
+
+            GiftMatchItem? allocated = null;
+            foreach (var g in safeGifts)
+            {
+                if (!remainingStock.TryGetValue(g.DisplayName, out int rem))
+                {
+                    // 测试桩未填 Count 时视为可用
+                    allocated = g;
+                    break;
+                }
+                if (rem > 0)
+                {
+                    allocated = g;
+                    remainingStock[g.DisplayName] = rem - 1;
+                    break;
+                }
+            }
+
+            if (allocated is null)
+            {
+                string reason = safeGifts.Count > 0 ? "共享礼库存已分完" : "暂无无冲突日常礼";
+                plan.P3SkippedNpcs.Add(new SkippedNpcEntry(npc.DisplayName, reason));
+                continue;
+            }
+
+            string locText;
+            if (!npc.CanMeetNow)
+            {
+                locText = string.IsNullOrWhiteSpace(npc.EarliestMeetHint)
+                    ? "待可遇后再访"
+                    : $"最早{npc.EarliestMeetHint}(此前切勿安排)";
+            }
+            else
+            {
+                int mins = TravelTimeEstimator.EstimateMinutes(ctx.CurrentLocationInternalName, npc.CurrentLocationInternalName, ctx.HasHorse);
+                string dist = mins <= 0 ? "同区" : $"约{mins}分";
+                locText = $"{npc.CurrentLocationName}({dist})";
+            }
+
+            plan.AllocatedNpcGifts.Add(new PlannedNpcGift(npc, allocated, locText, npc.CanMeetNow));
+        }
+    }
+}

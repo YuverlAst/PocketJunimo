@@ -34,8 +34,8 @@ public sealed class LayoutAndConfigTests
         var metrics = JsonSerializer.Deserialize<ThemeMetrics>(json);
 
         Assert.NotNull(metrics);
-        Assert.InRange(metrics!.PanelWidth, 360, 460);
-        Assert.InRange(metrics.PanelMaxHeight, 400, 540);
+        Assert.InRange(metrics!.PanelWidth, 360, 560);
+        Assert.InRange(metrics.PanelMaxHeight, 400, 720);
         Assert.InRange(metrics.BodyScale, 0.78f, 0.90f);
         Assert.InRange(metrics.CaptionScale, 0.70f, 0.82f);
         Assert.True(metrics.LineSpacing >= 4, "行间距应 >= 4px 以保证呼吸感");
