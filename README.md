@@ -14,7 +14,7 @@
 
 *不用一边搓手柄一边划手机切屏查攻略：起床自动推送今日重点，随时呼出 16-bit 像素小手机，查看天气运势、节日节点、任务库存、NPC 日程与箱子礼物，以及可选的多模型 AI 顺路参谋。*
 
-**[GitHub Releases 下载](https://github.com/YuverlAst/PocketJunimo/releases/latest)** · **[Nexus Mods 下载](https://www.nexusmods.com/stardewvalley/mods/57335)** · **[快速安装指南](#安装方法二选一)** · **[按键操作一览](#按键操作一览)** · **[AI 消耗参考](#ai-参谋消耗与省钱参考通用)**
+**[GitHub Releases 下载](https://github.com/YuverlAst/PocketJunimo/releases/latest)** · **[Nexus Mods 下载](https://www.nexusmods.com/stardewvalley/mods/57335)** · **[B站实机演示](https://www.bilibili.com/video/BV1TZULz8EgC)** · **[快速安装指南](#安装方法二选一)** · **[按键操作一览](#按键操作一览)** · **[AI 消耗参考](#ai-参谋消耗与省钱参考通用)**
 
 <br/>
 
@@ -29,11 +29,13 @@
 玩《星露谷物语》时，一边握着手柄、一边切屏翻 B站/小黑盒/Wiki 查攻略非常破坏沉浸感；但如果直接看保姆级图文剧透，又会失去开荒探索的乐趣。
 
 **随身祝尼魔（PocketJunimo）** 希望成为你兜里安静的小帮手：
-- **本地功能 100% 免费离线可用**：晨间推送、全图背包/箱子库存扫描、任务渐进提示、NPC 日程与礼物匹配全部在本地零费用运行，**不填任何 API Key 也能完整使用**。
+- **本地功能 100% 免费离线可用**：晨间推送、全图背包/箱子/冰箱库存扫描、全图鉴 1.6 原生鱼类水域/季节/时段定位、跨季长线里程碑追踪（矿车/温室/巴士等，已解锁自动静默）、NPC 日程门禁与礼物匹配，以及**免费离线版「今日顺路动线」**全部零费用本地运行，**不填任何 API Key 也能完整使用**。
 - **渐进防剧透（`1/3` → `2/3` → `3/3`）**：默认只给方向线索，点一下展开获取方法，再点一下看策略建议，绝不一口气剧透到底。
-- **原生手柄 + 键鼠双模**：停靠屏幕左侧避开时钟与体力条，全程支持手柄 `R3` / `LB+Y` / 十字键流畅操作。
-- **可选多模型 AI 深度参谋**：仅在你主动触发时才发请求，结合当前时间、体力、步行/骑马耗时、商店开门时间与 NPC 动线给出 2~3 句克制建议。
-- **开箱即用**：内置小白一键安装与配置向导（含 AI 一键测通），支持游戏内 4 套配色主题、左右停靠、3 档字号实时切换。
+- **重要物品慎送保护 + 卧室门禁识别**：自动保护技能书、稀有贵重物以及库存不足的献祭/博物馆/任务物品（有富余库存自动放行）；`<2` 心进不去卧室或商店未开门时明确标出最早可遇时间，不吃闭门羹。
+- **可选全图一键远程提取（默认关闭，GMCM 开启）**：开启后可在人物页一键取出 1 个推荐礼，或在任务页**一键批量提取仓库已凑齐的社区中心献祭材料**（优先低星不浪费铱星、自动跳过已完成包，联机房主/客机安全隔离）。
+- **原生手柄 + 键鼠双模**：默认 `460×640` 清晰大屏（GMCM 宽度可调至 `560`），全程支持手柄 `R3` / `LB+Y` / 十字键 / 右摇杆视口跟随流畅操作。
+- **可选多模型 AI 深度参谋**：仅在你主动触发时才发请求（当日结果常驻缓存、切换不重扣 Token）；由确定性规则骨架锁死节日 22:00 截断、雨天免浇水、四季最优钓鱼水域、共享礼物唯一预分配与出门携带闭环。
+- **开箱即用**：内置小白一键安装、在线更新与安全卸载向导（含 AI 一键测通），支持游戏内 4 套配色主题、左右停靠、3 档字号实时切换。
 
 ---
 
@@ -105,7 +107,7 @@
 
 ### 方法 A：一键快速安装（推荐小白）
 
-1. 前往 **[Releases 页面](https://github.com/YuverlAst/PocketJunimo/releases/latest)** 下载最新版 `PocketJunimo-v1.0.1-Win.zip` 并**完整解压**。
+1. 前往 **[Releases 页面](https://github.com/YuverlAst/PocketJunimo/releases/latest)** 下载最新版 `PocketJunimo-v1.3.0-Win.zip` 并**完整解压**。
 2. 双击解压目录里的 **`一键安装与配置.bat`**。
 3. 输入 **`1`** 回车，向导会自动识别 Steam 星露谷目录、检测 SMAPI / GMCM、完成部署，并在升级时**自动保留你原有的 `config.json`**。
 4. 如需手动指定 GOG / Xbox / 非默认目录，输入 **`2`** 选择**自定义安装**。
@@ -164,7 +166,7 @@
 
 ## AI 参谋配置与费用说明（可选）
 
-> **不配任何 AI 也能 100% 免费使用「今日 / 任务 / 人物」全部本地功能。**
+> **不配任何 AI 也能 100% 免费使用「今日 / 任务 / 人物」全部本地功能，以及免费离线版「今日顺路动线」。**
 
 ### 快速配置
 - **方式 1（推荐）**：双击 **`一键安装与配置.bat`** → 输入 **`3`** → 选服务商并粘贴 API Key → 当场点击 **「一键测试连接」** 确认畅通再进游戏。
@@ -196,7 +198,7 @@
 <details>
 <summary><b>2. 支持 SVE / RSV 等大型剧情拓展 Mod 吗？</b></summary>
 <br/>
-基础的每日天气运势、任务库存扫描、NPC 日程与箱子礼物匹配均直接读取游戏实时数据，可以通用；内置的防剧透攻略库目前专为 <b>1.6 原版第 1 年核心节点、22 个主线/寻物任务与 13 种高焦虑鱼类</b> 编写，暂未针对大型拓展 Mod 做专属攻略适配。
+支持基础兼容！每日天气运势、全图箱子库存扫描、NPC 日程与礼物匹配、以及 <b>1.6 原生鱼类水域/季节/时段/天气定位</b>均直接读取游戏运行时数据，可自动显示 SVE 等模组的中文地图名、自定义 NPC 与模组鱼，并已为 SVE 核心区域补充路程估算。内置的防剧透剧情攻略库目前以原版 1.6 为主。
 </details>
 
 <details>
@@ -221,21 +223,22 @@ Mod 会自动读取 Windows「系统代理」设置；请确认你的代理工�
 
 **A lightweight, spoiler-controlled, no-Alt-Tab companion mod for *Stardew Valley* 1.6**
 
-[↑ 返回简体中文](#随身祝尼魔--pocketjunimo) · **[GitHub Releases](https://github.com/YuverlAst/PocketJunimo/releases/latest)** · **[Nexus Mods (#57335)](https://www.nexusmods.com/stardewvalley/mods/57335)**
+[↑ 返回简体中文](#随身祝尼魔--pocketjunimo) · **[GitHub Releases](https://github.com/YuverlAst/PocketJunimo/releases/latest)** · **[Nexus Mods (#57335)](https://www.nexusmods.com/stardewvalley/mods/57335)** · **[Bilibili Showcase](https://www.bilibili.com/video/BV1TZULz8EgC)**
 
-> **Language Note**: The current `v1.0.0` release features a Simplified Chinese in-game UI and 1.6 guide database. Full English `i18n` localization is planned for a future update.
+> **Language Note**: The current `v1.3.0` release features a Simplified Chinese in-game UI and 1.6 guide database. Full English `i18n` localization is planned for a future update.
 
 </div>
 
 ### Overview & Key Features
 
-*Stop juggling your controller, phone, and browser wiki tabs.* **PocketJunimo** sits cleanly on the left side of your screen as a 16-bit pixel handheld without blocking the clock or energy bar:
+*Stop juggling your controller, phone, and browser wiki tabs.* **PocketJunimo** sits cleanly on the side of your screen as a 16-bit pixel handheld without blocking the clock or energy bar:
 
-- **100% Free & Offline Core**: Morning briefings, world-wide backpack/chest/fridge inventory scanning, progressive quest hints, and NPC schedule & owned gift matching all run locally with **zero API key required**.
+- **100% Free & Offline Core**: Morning briefings, world-wide backpack/chest/fridge scanning, native 1.6 `Data/Fish` & `Data/Locations` fish location/time/weather resolver (works for vanilla & modded fish), cross-season milestone tracking (Minecarts, Greenhouse, Desert Bus, etc.), NPC schedules with `<2`-heart bedroom lock detection, surplus-aware gift caution, and a **free offline Daily Route Planner** — **zero API key required**.
 - **Progressive Spoiler Control (`1/3` → `2/3` → `3/3`)**: Starts with a gentle direction hint; click/press once for how & where to obtain, and once more for strategic advice.
-- **Native Gamepad + Keyboard/Mouse**: Full controller support (`R3` / `LB+Y` / D-pad / `LB/RB` / `A` / `X` / `B` / Right Stick smooth scroll) alongside mouse & keyboard.
-- **Optional Multi-Model AI Advisor**: Zero background requests — only runs when you explicitly trigger one of 3 focused prompts (*Today's Route*, *Upcoming Milestones*, *Resource & Quest Tradeoffs*), factoring in current time, stamina, walking/horse travel times, shop hours, and NPC schedules.
-- **4 Built-In Color Themes + Out-of-the-Box Installer**: Switch between *Steel Blue*, *Silver Light*, *Retro Charcoal*, *Stardew Warm Wood*, or custom `theme.json` in GMCM; includes a guided Windows installer/configurator (`一键安装与配置.bat`). *(See screenshots gallery above.)*
+- **Optional Remote Extraction (Off by Default, Enable in GMCM)**: Pull 1 recommended gift directly from chests/fridges on NPC cards, or **batch-extract ready Community Center bundle items** on the Quests tab (prefers lowest qualifying quality, skips completed bundles, multiplayer host/farmhand safe).
+- **Native Gamepad + Keyboard/Mouse**: Full controller support (`R3` / `LB+Y` / D-pad / `LB/RB` / `A` / `X` / `B` / Right Stick viewport-synced scrolling) with comfortable `460×640` default layout (adjustable up to `560px` wide in GMCM).
+- **Optional Multi-Model AI Advisor**: Zero background calls & cached per in-game day. Backed by a deterministic strategy skeleton (Festival 22:00 cutoff, rain no-watering, seasonal best fishing spots, unique stock allocation, and verified carry list).
+- **4 Built-In Color Themes + Out-of-the-Box Installer**: Switch between *Steel Blue*, *Silver Light*, *Retro Charcoal*, *Stardew Warm Wood*, or custom `theme.json` in GMCM; includes a guided Windows installer/updater/uninstaller (`一键安装与配置.bat`). *(See screenshots gallery above.)*
 
 ### Requirements
 
@@ -245,7 +248,7 @@ Mod 会自动读取 Windows「系统代理」设置；请确认你的代理工�
 
 ### Installation
 
-- **Option A — One-Click Windows Installer (Recommended)**: Download `PocketJunimo-v1.0.1-Win.zip` from [Releases](https://github.com/YuverlAst/PocketJunimo/releases/latest), extract all files, double-click **`一键安装与配置.bat`**, and enter **`1`** (auto-detects Steam path, checks SMAPI/GMCM, preserves existing `config.json` on upgrades). Use **`2`** for GOG / Xbox / custom folders.
+- **Option A — One-Click Windows Installer (Recommended)**: Download `PocketJunimo-v1.3.0-Win.zip` from [Releases](https://github.com/YuverlAst/PocketJunimo/releases/latest), extract all files, double-click **`一键安装与配置.bat`**, and enter **`1`** (auto-detects Steam path, checks SMAPI/GMCM, preserves existing `config.json` on upgrades). Use **`2`** for GOG / Xbox / custom folders.
 - **Option B — Manual Install**: Extract the zip and copy the **`PocketJunimo`** folder into `<Stardew Valley>\Mods\` so `Mods\PocketJunimo\manifest.json` exists.
 
 ### Quick Update
@@ -298,7 +301,7 @@ Yes — run <code>一键安装与配置.bat</code> and select <code>4</code>, or
 <details>
 <summary><b>2. Is it compatible with SVE / RSV?</b></summary>
 <br/>
-Live weather/luck, quest inventory scanning, NPC schedules, and owned gift matching read directly from game memory and work generally. The built-in spoiler-controlled guide database currently focuses on <b>vanilla 1.6 Year 1 milestones, 22 story/mail/lost-item quests, and 13 key fish</b>.
+Yes, basic compatibility is built in! Live weather/luck, inventory scanning, NPC schedules, owned gift matching, and the <b>native 1.6 fish location/season/time/weather resolver</b> all read directly from runtime game data — automatically displaying translated SVE/modded location names, custom NPCs, and modded fish, with travel-time hub mapping for core SVE areas.
 </details>
 
 <details>
