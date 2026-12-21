@@ -354,6 +354,9 @@ public sealed class ModEntry : Mod
     {
         var dayCtx = _stateReader!.CaptureDayContext();
         var ownedItems = InventoryScanner.ScanAllOwnedItems();
+        dayCtx.HayInStorage = ownedItems
+            .Where(o => string.Equals(o.BareItemId, "178", StringComparison.OrdinalIgnoreCase) && o.Stack > 0)
+            .Sum(o => o.Stack);
         dayCtx.ReadyBundleItems = _stateReader.BuildReadyBundleExtractItems(ownedItems);
         dayCtx.ReadyMuseumItems = _stateReader.BuildReadyMuseumExtractItems(ownedItems);
         var tips = _ruleEngine!.BuildDailyTips(dayCtx);

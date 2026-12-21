@@ -435,25 +435,34 @@ public static class TextWrapHelper
     }
 
     /// <summary>
-    /// 绘制星露谷原版木质滚动条轨道与滑块（替代 4px 灰细线）。
+    /// 绘制星露谷原版木质滚动条（与 SocialPage / OptionsPage 完全同款：9-slice 凹槽轨道 + 等比例无拉伸木质滑块）。
     /// </summary>
-    public static void DrawNativeWoodenScrollbar(SpriteBatch b, int trackX, int trackY, int trackH, int thumbY, int thumbH)
+    public static void DrawNativeWoodenScrollbar(SpriteBatch b, int trackX, int trackY, int trackH, float scrollRatio)
     {
+        const int trackW = 18;
+        const int thumbW = 18;
+        const int thumbH = 30; // 6x10 原版滑块按 3x 等比缩放，绝不拉长变形
+        int safeTrackH = Math.Max(thumbH + 8, trackH);
+
         IClickableMenu.drawTextureBox(
             b,
             Game1.mouseCursors,
             NativeScrollTrackSrc,
             trackX,
             trackY,
-            14,
-            Math.Max(24, trackH),
+            trackW,
+            safeTrackH,
             Color.White,
-            scale: 2f,
+            scale: 3f,
             drawShadow: false);
+
+        float clamped = Math.Clamp(scrollRatio, 0f, 1f);
+        int travel = Math.Max(0, safeTrackH - thumbH - 4);
+        int thumbY = trackY + 2 + (int)Math.Round(travel * clamped);
 
         b.Draw(
             Game1.mouseCursors,
-            new Rectangle(trackX + 2, thumbY, 10, Math.Max(20, thumbH)),
+            new Rectangle(trackX, thumbY, thumbW, thumbH),
             NativeScrollThumbSrc,
             Color.White);
     }

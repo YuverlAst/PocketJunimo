@@ -71,6 +71,24 @@ public sealed class GameStateReader
             hasHorse = false;
         }
 
+        var farm = Game1.getFarm();
+        int farmAnimalCount = 0;
+        int hayInSilos = 0;
+        int hayCapacity = 0;
+        try
+        {
+            if (farm is not null)
+            {
+                farmAnimalCount = farm.getAllFarmAnimals().Count;
+                hayInSilos = Math.Max(0, farm.piecesOfHay.Value);
+                hayCapacity = Math.Max(0, farm.GetHayCapacity());
+            }
+        }
+        catch
+        {
+            // 忽略农场畜牧数据读取异常
+        }
+
         return new DayContextSnapshot
         {
             Year = Game1.year,
@@ -102,6 +120,9 @@ public sealed class GameStateReader
             HasBusUnlocked = Game1.MasterPlayer.hasOrWillReceiveMail("ccVault"),
             IsCommunityCenterComplete = Game1.MasterPlayer.hasCompletedCommunityCenter(),
             HasIslandUnlocked = Game1.MasterPlayer.hasOrWillReceiveMail("willyBoatFixed"),
+            FarmAnimalCount = farmAnimalCount,
+            HayInSilos = hayInSilos,
+            HayCapacity = hayCapacity,
             UncompletedBoilerBundles = ReadUncompletedRoomBundleSummaries("Boiler Room"),
             UncompletedPantryBundles = ReadUncompletedRoomBundleSummaries("Pantry"),
             MissingBundleItemIds = ReadMissingCommunityCenterBundleItemIds(),

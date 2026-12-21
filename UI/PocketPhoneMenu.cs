@@ -803,20 +803,22 @@ public sealed class PocketPhoneMenu : IClickableMenu
         b.End();
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
 
-        // 6. 滚动条（原生木框用星露谷原版木质滚动条，手机风用极细滚动条）
+        // 6. 滚动条（原生木框用星露谷原版等比例木质滑块，手机风用极细柔和滚动条）
         if (_maxScroll > 0)
         {
-            int trackH = _viewportRect.Height - 12;
-            int thumbH = Math.Max(24, trackH * _viewportRect.Height / Math.Max(1, totalHeight));
-            int thumbY = _viewportRect.Y + 6 + (int)((trackH - thumbH) * (_scrollOffset / (float)_maxScroll));
+            float ratio = _scrollOffset / (float)_maxScroll;
             if (_theme.IsNativeWoodStyle)
             {
-                TextWrapHelper.DrawNativeWoodenScrollbar(b, _viewportRect.Right - 14, _viewportRect.Y + 6, trackH, thumbY, thumbH);
+                int trackH = _viewportRect.Height - 20;
+                TextWrapHelper.DrawNativeWoodenScrollbar(b, _viewportRect.Right - 20, _viewportRect.Y + 10, trackH, ratio);
             }
             else
             {
-                b.Draw(Game1.staminaRect, new Rectangle(_viewportRect.Right - 6, _viewportRect.Y + 6, 4, trackH), _theme.CardDivider * 0.7f);
-                b.Draw(Game1.staminaRect, new Rectangle(_viewportRect.Right - 6, thumbY, 4, thumbH), _theme.TextMuted * 0.7f);
+                int trackH = _viewportRect.Height - 16;
+                int thumbH = Math.Max(28, trackH * _viewportRect.Height / Math.Max(1, totalHeight));
+                int thumbY = _viewportRect.Y + 8 + (int)((trackH - thumbH) * ratio);
+                b.Draw(Game1.staminaRect, new Rectangle(_viewportRect.Right - 8, _viewportRect.Y + 8, 5, trackH), _theme.CardDivider * 0.65f);
+                b.Draw(Game1.staminaRect, new Rectangle(_viewportRect.Right - 8, thumbY, 5, thumbH), _theme.TextMuted * 0.8f);
             }
         }
 
@@ -837,7 +839,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, ScissorRasterizer);
 
         int sidePad = 10;
-        int scrollbarGutter = _maxScroll > 0 ? (_theme.IsNativeWoodStyle ? 16 : 6) : 0;
+        int scrollbarGutter = _maxScroll > 0 ? (_theme.IsNativeWoodStyle ? 22 : 8) : 0;
         int startX = _viewportRect.X + sidePad;
         int contentW = _viewportRect.Width - sidePad * 2 - scrollbarGutter;
         int curY = _viewportRect.Y + 10 - _scrollOffset;

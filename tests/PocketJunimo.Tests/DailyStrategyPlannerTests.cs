@@ -158,4 +158,40 @@ public class DailyStrategyPlannerTests
         }
         Assert.Contains("严禁假设玩家已经在做输入未提及的事", PromptContextBuilder.SystemPrompt);
     }
+
+    [Fact]
+    public void BuildWinterHayWarning_CalculatesExactDeficitAndInjectsIntoPrompts()
+    {
+        // 没养动物绝不空提醒
+        var noAnimals = new DayContextSnapshot { Season = "fall", DayOfMonth = 20, FarmAnimalCount = 0, HayCapacity = 0, HayInSilos = 0 };
+        Assert.Equal("", DailyStrategyPlanner.BuildWinterHayWarning(noAnimals));
+
+        // 秋 20 日养 4 只动物、无筒仓 -> 紧急提醒建筒仓割草
+        var noSilo = new DayContextSnapshot { Season = "fall", DayOfMonth = 20, FarmAnimalCount = 4, HayCapacity = 0, HayInSilos = 0 };
+        string noSiloWarn = DailyStrategyPlanner.BuildWinterHayWarning(noSilo);
+        Assert.Contains("尚无筒仓", noSiloWarn);
+        Assert.Contains("112干草", noSiloWarn);
+
+        // 秋 20 日养 4 只动物、筒仓 30 + 仓库 10 = 40 < 112 -> 精确算差 72，并喂进近期防错过与资源取舍 Prompt
+        var shortFall = new DayContextSnapshot { Season = "fall", DayOfMonth = 20, FarmAnimalCount = 4, HayCapacity = 240, HayInSilos = 30, HayInStorage = 10 };
+        string fallWarn = DailyStrategyPlanner.BuildWinterHayWarning(shortFall);
+        Assert.Contains("差72", fallWarn);
+
+        string prioPrompt = PromptContextBuilder.BuildUserPrompt(
+            AiPromptPreset.PriorityAndBundle, shortFall, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        string tradePrompt = PromptContextBuilder.BuildUserPrompt(
+            AiPromptPreset.DecisionTradeoff, shortFall, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.Contains("【动物过冬储粮】", prioPrompt);
+        Assert.Contains("【动物过冬储粮】", tradePrompt);
+
+        // 干草已够过冬（120 >= 112）-> 自动静默
+        var enoughFall = new DayContextSnapshot { Season = "fall", DayOfMonth = 20, FarmAnimalCount = 4, HayCapacity = 240, HayInSilos = 120 };
+        Assert.Equal("", DailyStrategyPlanner.BuildWinterHayWarning(enoughFall));
+
+        // 冬季第 10 日（剩 19 天）养 4 只动物需 76 干草，现存 20 -> 提示差 56 并提醒玛妮与加热器
+        var shortWinter = new DayContextSnapshot { Season = "winter", DayOfMonth = 10, FarmAnimalCount = 4, HayCapacity = 240, HayInSilos = 20 };
+        string winterWarn = DailyStrategyPlanner.BuildWinterHayWarning(shortWinter);
+        Assert.Contains("差56", winterWarn);
+        Assert.Contains("加热器", winterWarn);
+    }
 }

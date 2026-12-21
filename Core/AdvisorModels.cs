@@ -29,6 +29,14 @@ public sealed class DayContextSnapshot
     public bool HasBusUnlocked { get; set; }
     public bool IsCommunityCenterComplete { get; set; }
     public bool HasIslandUnlocked { get; set; }
+    /// <summary>农场当前鸡舍与畜棚内的动物总数（用于秋季/冬季干草储粮精准预警）。</summary>
+    public int FarmAnimalCount { get; set; }
+    /// <summary>筒仓当前存储的干草数。</summary>
+    public int HayInSilos { get; set; }
+    /// <summary>所有筒仓的总干草容量（0 表示尚未建造筒仓）。</summary>
+    public int HayCapacity { get; set; }
+    /// <summary>背包与仓库箱子中额外囤积的干草数（物品 ID 178）。</summary>
+    public int HayInStorage { get; set; }
     /// <summary>锅炉房未完成收集包摘要（如 "铁匠收集包(还差1格)"）。</summary>
     public List<string> UncompletedBoilerBundles { get; set; } = new();
     /// <summary>茶水间未完成收集包摘要（如 "夏季作物收集包(还差2格)"）。</summary>

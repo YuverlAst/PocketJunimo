@@ -154,6 +154,10 @@ public static class DailyStrategyPlanner
         plan.P1MainAxis = BuildP1MainAxis(ctx, season, isWetWeather, plan.BestFishingSpotHint, dailyTips);
 
         // 6. P2 同方向顺路高性价比支线
+        string hayWarning = BuildWinterHayWarning(ctx);
+        if (!string.IsNullOrWhiteSpace(hayWarning) && (season == "winter" || (season == "fall" && ctx.DayOfMonth >= 24)))
+            plan.P0MustDo.Add(hayWarning);
+
         if (!ctx.IsJojaRoute && ctx.ReadyBundleItems.Count > 0 && !ctx.IsFestivalToday)
         {
             string items = string.Join("、", ctx.ReadyBundleItems.Take(3).Select(b => b.DisplayName));
@@ -382,5 +386,49 @@ public static class DailyStrategyPlanner
 
             plan.AllocatedNpcGifts.Add(new PlannedNpcGift(npc, allocated, locText, npc.CanMeetNow));
         }
+    }
+
+    /// <summary>
+    /// 基于真实动物数量、筒仓容量与现存干草数（筒仓+仓库）计算秋季/冬季过冬储粮预警（零幻觉，不养动物或干草充足时返回空串）。
+    /// </summary>
+    public static string BuildWinterHayWarning(DayContextSnapshot? ctx)
+    {
+        if (ctx is null || ctx.FarmAnimalCount <= 0)
+            return "";
+
+        string season = (ctx.Season ?? "spring").Trim().ToLowerInvariant();
+        int totalHay = Math.Max(0, ctx.HayInSilos) + Math.Max(0, ctx.HayInStorage);
+
+        if (season == "fall")
+        {
+            int winterNeed = ctx.FarmAnimalCount * 28;
+            if (ctx.HayCapacity <= 0)
+            {
+                return ctx.DayOfMonth >= 12
+                    ? $"现有{ctx.FarmAnimalCount}只动物但尚无筒仓！务必在秋28日前找罗宾建筒仓并割草（过冬需{winterNeed}干草，入冬野草全枯死）"
+                    : $"现有{ctx.FarmAnimalCount}只动物但尚未建筒仓，建议尽早建筒仓再割草囤冬粮（过冬共需{winterNeed}干草）";
+            }
+
+            if (ctx.DayOfMonth >= 12 && totalHay < winterNeed)
+            {
+                int deficit = winterNeed - totalHay;
+                return $"现有{ctx.FarmAnimalCount}只动物，过冬需{winterNeed}干草（现存{totalHay}，差{deficit}）；秋28日前务必割完农场野草或找玛妮补买";
+            }
+
+            return "";
+        }
+
+        if (season == "winter")
+        {
+            int daysLeft = Math.Max(1, 28 - ctx.DayOfMonth + 1);
+            int remainNeed = ctx.FarmAnimalCount * daysLeft;
+            if (totalHay < remainNeed)
+            {
+                int deficit = remainNeed - totalHay;
+                return $"现有{ctx.FarmAnimalCount}只动物，余冬{daysLeft}天需{remainNeed}干草（现存{totalHay}，差{deficit}）；趁玛妮开门(周三~周日)补买干草并确认放好加热器";
+            }
+        }
+
+        return "";
     }
 }

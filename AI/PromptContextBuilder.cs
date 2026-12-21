@@ -55,6 +55,9 @@ public static class PromptContextBuilder
             AppendSpecialDayFlags(sb, ctx);
             if (skeleton.PlantingDeadlineNotes.Count > 0)
                 sb.AppendLine($"【当季下种死线】{string.Join("；", skeleton.PlantingDeadlineNotes)}");
+            string hayWarn = DailyStrategyPlanner.BuildWinterHayWarning(ctx);
+            if (!string.IsNullOrWhiteSpace(hayWarn))
+                sb.AppendLine($"【动物过冬储粮】{hayWarn}");
             var nonActTips = dailyTips
                 .Where(t => !t.Id.StartsWith("ACT-", StringComparison.OrdinalIgnoreCase)
                     && !t.Id.StartsWith("LONGTERM-", StringComparison.OrdinalIgnoreCase))
@@ -85,6 +88,9 @@ public static class PromptContextBuilder
             var longTerm = LongTermMilestoneTracker.EvaluatePrimaryMilestone(ctx);
             if (longTerm is not null && !string.IsNullOrWhiteSpace(longTerm.ShortTradeoffSummary))
                 sb.AppendLine($"【当前长线目标】{longTerm.ShortTradeoffSummary}");
+            string hayTradeoff = DailyStrategyPlanner.BuildWinterHayWarning(ctx);
+            if (!string.IsNullOrWhiteSpace(hayTradeoff))
+                sb.AppendLine($"【动物过冬储粮】{hayTradeoff}");
             AppendTopQuests(sb, quests, maxCount: 3);
             AppendFocusNpcs(sb, ctx, trackedNpcs, includeSchedule: false);
             sb.AppendLine("【本次聚焦：资源与任务取舍】严禁重复讲走路路线！结合【当季发展侧重】、【当前长线目标】、金钱、体力、慎送物品保护、送礼额度与近期生日，给 2~3 条明确的「先做/留着别送/钱怎么留」取舍建议。");

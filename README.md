@@ -107,7 +107,7 @@
 
 ### 方法 A：一键快速安装（推荐小白）
 
-1. 前往 **[Releases 页面](https://github.com/YuverlAst/PocketJunimo/releases/latest)** 下载最新版 `PocketJunimo-v1.4.0-Win.zip` 并**完整解压**。
+1. 前往 **[Releases 页面](https://github.com/YuverlAst/PocketJunimo/releases/latest)** 下载最新版 `PocketJunimo-v1.4.1-Win.zip` 并**完整解压**。
 2. 双击解压目录里的 **`一键安装与配置.bat`**。
 3. 输入 **`1`** 回车，向导会自动识别 Steam 星露谷目录、检测 SMAPI / GMCM、完成部署，并在升级时**自动保留你原有的 `config.json`**。
 4. 如需手动指定 GOG / Xbox / 非默认目录，输入 **`2`** 选择**自定义安装**。
@@ -225,7 +225,7 @@ Mod 会自动读取 Windows「系统代理」设置；请确认你的代理工�
 
 [↑ 返回简体中文](#随身祝尼魔--pocketjunimo) · **[GitHub Releases](https://github.com/YuverlAst/PocketJunimo/releases/latest)** · **[Nexus Mods (#57335)](https://www.nexusmods.com/stardewvalley/mods/57335)** · **[Bilibili Showcase](https://www.bilibili.com/video/BV1TZULz8EgC)**
 
-> **Language Note**: The current `v1.4.0` release features a Simplified Chinese in-game UI and 1.6 guide database. Full English `i18n` localization is planned for a future update.
+> **Language Note**: The current `v1.4.1` release features a Simplified Chinese in-game UI and 1.6 guide database. Full English `i18n` localization is planned for a future update.
 
 </div>
 
@@ -248,7 +248,7 @@ Mod 会自动读取 Windows「系统代理」设置；请确认你的代理工�
 
 ### Installation
 
-- **Option A — One-Click Windows Installer (Recommended)**: Download `PocketJunimo-v1.4.0-Win.zip` from [Releases](https://github.com/YuverlAst/PocketJunimo/releases/latest), extract all files, double-click **`一键安装与配置.bat`**, and enter **`1`** (auto-detects Steam path, checks SMAPI/GMCM, preserves existing `config.json` on upgrades). Use **`2`** for GOG / Xbox / custom folders.
+- **Option A — One-Click Windows Installer (Recommended)**: Download `PocketJunimo-v1.4.1-Win.zip` from [Releases](https://github.com/YuverlAst/PocketJunimo/releases/latest), extract all files, double-click **`一键安装与配置.bat`**, and enter **`1`** (auto-detects Steam path, checks SMAPI/GMCM, preserves existing `config.json` on upgrades). Use **`2`** for GOG / Xbox / custom folders.
 - **Option B — Manual Install**: Extract the zip and copy the **`PocketJunimo`** folder into `<Stardew Valley>\Mods\` so `Mods\PocketJunimo\manifest.json` exists.
 
 ### Quick Update
