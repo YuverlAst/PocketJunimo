@@ -42,6 +42,8 @@ public sealed class DayContextSnapshot
     /// <summary>茶水间未完成收集包摘要（如 "夏季作物收集包(还差2格)"）。</summary>
     public List<string> UncompletedPantryBundles { get; set; } = new();
     public HashSet<string> MissingBundleItemIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>玩家背包与全图箱子中已持有的物品裸 ID 集合（避免推荐重复去钓/采集已有献祭物，如箱子里已有木跃鱼）。</summary>
+    public HashSet<string> OwnedItemIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>社区中心当前未完成收集包中、已存于仓库且可立即提取交付的材料列表。</summary>
     public List<BundleExtractItem> ReadyBundleItems { get; set; } = new();
     /// <summary>博物馆尚未捐赠、已存于仓库且背包中尚未携带的可捐藏品列表。</summary>

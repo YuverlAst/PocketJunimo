@@ -3,6 +3,12 @@ using PocketJunimo.AI;
 
 namespace PocketJunimo.Core;
 
+public sealed record FestivalScheduleInfo(
+    string VenueInternalName,
+    string VenueDisplayName,
+    int StartTime,
+    int EndTime);
+
 public sealed record PlannedNpcGift(
     NpcProfile Npc,
     GiftMatchItem Gift,
@@ -45,11 +51,26 @@ public sealed class DailyStrategySkeleton
         string startClock = AdvisorRuleEngine.FormatTime(ctx.TimeOfDay);
         if (ctx.IsFestivalToday)
         {
-            string prep = ctx.IsRaining || ctx.Season == "winter"
-                ? "整理农舍与背包，备好节日物品"
-                : "收菜浇水并备好节日物品";
-            lines.Add($"{startClock} {prep}。");
-            lines.Add($"准点前往参加「{ctx.FestivalName}」（散场即跳 22:00 回农舍，勿排节后行程）。");
+            if (DailyStrategyPlanner.TryGetFestivalInfo(ctx.Season, ctx.DayOfMonth, out var fest))
+            {
+                bool isNightFest = fest.StartTime >= 2000;
+                string prep = ctx.IsRaining || ctx.Season == "winter"
+                    ? "整理农舍与背包"
+                    : "收菜浇水并整理背包";
+                lines.Add($"{startClock} {prep}（注意：{AdvisorRuleEngine.FormatTime(fest.StartTime)}前{fest.VenueDisplayName}封锁布置，切勿提前前往）。");
+                if (isNightFest)
+                    lines.Add("09:00 白天正常去矿井或未封锁区域活动，留足体力。");
+                string afterStr = fest.StartTime >= 2000 ? "24:00" : "22:00";
+                lines.Add($"{AdvisorRuleEngine.FormatTime(fest.StartTime)} 准点前往{fest.VenueDisplayName}参加「{ctx.FestivalName}」（{AdvisorRuleEngine.FormatTime(fest.StartTime)}-{AdvisorRuleEngine.FormatTime(fest.EndTime)}，散场即跳 {afterStr} 回农舍，勿排节后行程）。");
+            }
+            else
+            {
+                string prep = ctx.IsRaining || ctx.Season == "winter"
+                    ? "整理农舍与背包，备好节日物品"
+                    : "收菜浇水并备好节日物品";
+                lines.Add($"{startClock} {prep}。");
+                lines.Add($"准点前往参加「{ctx.FestivalName}」（散场即跳 22:00 回农舍，勿排节后行程）。");
+            }
         }
         else
         {
@@ -114,8 +135,21 @@ public static class DailyStrategyPlanner
         // 1. 硬边界层
         if (ctx.IsFestivalToday)
         {
-            string fest = string.IsNullOrWhiteSpace(ctx.FestivalName) ? "今日节日" : ctx.FestivalName;
-            plan.HardBoundaries.Add($"今日为节日「{fest}」，入场结束后会直接跳到22:00回农舍，严禁安排节后行程");
+            string festName = string.IsNullOrWhiteSpace(ctx.FestivalName) ? "今日节日" : ctx.FestivalName;
+            if (TryGetFestivalInfo(season, ctx.DayOfMonth, out var fest))
+            {
+                string startStr = AdvisorRuleEngine.FormatTime(fest.StartTime);
+                string endStr = AdvisorRuleEngine.FormatTime(fest.EndTime);
+                string afterStr = fest.StartTime >= 2000 ? "24:00" : "22:00";
+                string townExtra = fest.VenueInternalName.Equals("Town", StringComparison.OrdinalIgnoreCase)
+                    ? "（含镇上所有商铺与居民家）"
+                    : "";
+                plan.HardBoundaries.Add($"今日「{festName}」{startStr}-{endStr}在{fest.VenueDisplayName}举办：{startStr}前{fest.VenueDisplayName}{townExtra}全程封锁布置中，严禁提前安排前往；散场直接跳{afterStr}回农舍，严禁安排节后行程");
+            }
+            else
+            {
+                plan.HardBoundaries.Add($"今日为节日「{festName}」，入场结束后会直接跳到22:00回农舍，严禁安排节后行程");
+            }
         }
         if (isWetWeather)
             plan.HardBoundaries.Add("今日下雨免浇水，严禁叫玩家浇地浪费时间");
@@ -124,9 +158,9 @@ public static class DailyStrategyPlanner
 
         plan.HardBoundaries.Add("24:00前收工回床（最迟02:00防晕倒）");
 
-        // 2. 当季深层阶段侧重 & 最优钓鱼水域 & 下种死线
+        // 2. 当季深层阶段侧重 & 最优钓鱼水域（结合已持有库存与献祭缺口，不推荐重复钓箱子里已有的木跃鱼等）& 下种死线
         plan.SeasonStageFocus = BuildSeasonStageFocus(ctx.Year, season, ctx.DayOfMonth, ctx.IsJojaRoute);
-        plan.BestFishingSpotHint = BuildBestFishingSpotHint(season, ctx.DayOfMonth, isWetWeather);
+        plan.BestFishingSpotHint = BuildBestFishingSpotHint(ctx, isWetWeather);
         BuildPlantingDeadlines(plan.PlantingDeadlineNotes, season, ctx.DayOfMonth);
 
         // 3. 确定性共享礼物唯一预分配（从源头彻底消灭“1个黄水晶分给2人”）
@@ -136,7 +170,21 @@ public static class DailyStrategyPlanner
         if (ctx.IsGreenRainToday)
             plan.P0MustDo.Add("绿雨日全年仅1天：优先带镰刀/斧头全图收苔藓与蕨菜");
         if (ctx.IsFestivalToday)
-            plan.P0MustDo.Add($"准点参加节日「{ctx.FestivalName}」（节前只做农场内务/准备）");
+        {
+            if (TryGetFestivalInfo(season, ctx.DayOfMonth, out var fest))
+            {
+                string startStr = AdvisorRuleEngine.FormatTime(fest.StartTime);
+                string endStr = AdvisorRuleEngine.FormatTime(fest.EndTime);
+                if (fest.StartTime >= 2000)
+                    plan.P0MustDo.Add($"今晚{startStr}-{endStr}在{fest.VenueDisplayName}参加「{ctx.FestivalName}」（白天避开封锁中的{fest.VenueDisplayName}，可照常下矿/农场/林间活动）");
+                else
+                    plan.P0MustDo.Add($"{startStr}-{endStr}准点去{fest.VenueDisplayName}参加「{ctx.FestivalName}」（{startStr}前{fest.VenueDisplayName}封锁布置，节前仅做农场内务）");
+            }
+            else
+            {
+                plan.P0MustDo.Add($"准点参加节日「{ctx.FestivalName}」（节前只做农场内务/准备）");
+            }
+        }
 
         foreach (var bdayAlloc in plan.AllocatedNpcGifts.Where(a => a.Npc.IsBirthdayToday))
             plan.P0MustDo.Add($"今日{bdayAlloc.Npc.DisplayName}生日(8倍好感)：送{bdayAlloc.Gift.DisplayName}({bdayAlloc.LocationOrMeetText})");
@@ -195,7 +243,11 @@ public static class DailyStrategyPlanner
         if (ctx.IsGreenRainToday)
             return "全图割苔藓/砍怪树收集1.6限定资源";
         if (ctx.IsFestivalToday)
+        {
+            if (TryGetFestivalInfo(season, ctx.DayOfMonth, out var fest) && fest.StartTime >= 2000)
+                return $"白天避开封锁中的{fest.VenueDisplayName}，照常下矿/农场整理/林间活动，{AdvisorRuleEngine.FormatTime(fest.StartTime)}准点参加「{ctx.FestivalName}」";
             return $"以「{ctx.FestivalName}」为主，节前做轻度内务";
+        }
         if (season == "winter" && ctx.DayOfMonth is >= 15 and <= 17 && ctx.TimeOfDay >= 1500)
             return "17:00后前往海滩夜市与潜艇钓鱼（水滴鱼/珍珠）";
         if (isWetWeather)
@@ -212,20 +264,42 @@ public static class DailyStrategyPlanner
         return $"常规推进：按需钓鱼（{fishingSpotHint}）或矿井推进5层";
     }
 
-    public static string BuildBestFishingSpotHint(string season, int day, bool isWetWeather) => season switch
+    public static string BuildBestFishingSpotHint(string season, int day, bool isWetWeather)
+        => BuildBestFishingSpotHint(new DayContextSnapshot { Season = season, DayOfMonth = day }, isWetWeather);
+
+    public static string BuildBestFishingSpotHint(DayContextSnapshot ctx, bool isWetWeather)
     {
-        "spring" => isWetWeather
-            ? "春雨天必去鹈鹕镇/煤矿森林河流（全天高价鲶鱼）"
-            : "春晴天首选山区湖泊（大口黑鲈稳健、鲤鱼补体力）",
-        "summer" => "夏季首选海滩（晴天12:00-16:00河豚、18:00后大海参、全天金枪鱼/比目鱼）；长远收集去山区湖泊（06:00-19:00鲟鱼）",
-        "fall" => isWetWeather
-            ? "秋雨天首选河流（全天鲶鱼+12:00后大眼鱼）或16:00后海滩（鳗鱼）"
-            : "秋晴天首选河流（虎纹鳟鱼/鲑鱼）或秘密森林（木跃鱼）",
-        "winter" => day is >= 15 and <= 17
-            ? "冬季夜市(15~17日)17:00后必去夜市潜艇（水滴鱼/珍珠）；白天选山区湖泊（鲟鱼）"
-            : "冬季首选山区湖泊（06:00-19:00鲟鱼最稳）",
-        _ => "优先选择当季高收益水域"
-    };
+        string season = (ctx.Season ?? "spring").Trim().ToLowerInvariant();
+        int day = ctx.DayOfMonth;
+
+        bool NeedsBundleFish(string bareId)
+            => !ctx.IsJojaRoute
+            && ctx.MissingBundleItemIds.Contains(bareId)
+            && !ctx.OwnedItemIds.Contains(bareId);
+
+        return season switch
+        {
+            "spring" => isWetWeather
+                ? "春雨天必去鹈鹕镇/煤矿森林河流（全天高价鲶鱼）"
+                : "春晴天首选山区湖泊（大口黑鲈稳健、鲤鱼补体力）",
+            "summer" => NeedsBundleFish("128")
+                ? "夏季首选海滩（献祭缺河豚：晴天12:00-16:00；18:00后大海参、全天金枪鱼/比目鱼）"
+                : (NeedsBundleFish("698")
+                    ? "夏季首选海滩（18:00后大海参、全天金枪鱼/比目鱼）；献祭缺鲟鱼可去山区湖泊(06:00-19:00)"
+                    : "夏季首选海滩（18:00后大海参、全天金枪鱼/比目鱼）或山区湖泊（大口黑鲈/鲟鱼）"),
+            "fall" => isWetWeather
+                ? (NeedsBundleFish("140") || NeedsBundleFish("148")
+                    ? "秋雨天首选河流（全天鲶鱼+12:00后大眼鱼）或16:00后海滩（鳗鱼）"
+                    : "秋雨天首选河流（全天高价鲶鱼）或18:00后海滩（大海参/鳗鱼）")
+                : (NeedsBundleFish("734")
+                    ? "秋晴天首选海滩（18:00后大海参）或河流（虎纹鳟鱼/鲑鱼）；献祭缺木跃鱼可去秘密森林补钓"
+                    : "秋晴天首选海滩（18:00后大海参/全天海参）或河流（虎纹鳟鱼/鲑鱼）"),
+            "winter" => day is >= 15 and <= 17
+                ? "冬季夜市(15~17日)17:00后必去夜市潜艇（水滴鱼/珍珠）；白天选山区湖泊（鲟鱼）"
+                : "冬季首选山区湖泊（06:00-19:00鲟鱼最稳）",
+            _ => "优先选择当季高收益水域"
+        };
+    }
 
     public static string BuildSeasonStageFocus(int year, string season, int day, bool isJojaRoute)
     {
@@ -430,5 +504,26 @@ public static class DailyStrategyPlanner
         }
 
         return "";
+    }
+
+    /// <summary>
+    /// 返回星露谷原版 8 大封锁会场型节日的精确开放时间与会场地图（开放前会场处于“正在布置中”不可进入状态）。
+    /// </summary>
+    public static bool TryGetFestivalInfo(string? season, int dayOfMonth, out FestivalScheduleInfo info)
+    {
+        string s = (season ?? "").Trim().ToLowerInvariant();
+        info = (s, dayOfMonth) switch
+        {
+            ("spring", 13) => new FestivalScheduleInfo("Town", "鹈鹕镇广场", 900, 1400),
+            ("spring", 24) => new FestivalScheduleInfo("Forest", "煤矿森林", 900, 1400),
+            ("summer", 11) => new FestivalScheduleInfo("Beach", "海滩", 900, 1400),
+            ("summer", 28) => new FestivalScheduleInfo("Beach", "海滩", 2200, 2400),
+            ("fall", 16) => new FestivalScheduleInfo("Town", "鹈鹕镇广场", 900, 1500),
+            ("fall", 27) => new FestivalScheduleInfo("Town", "鹈鹕镇广场", 2200, 2350),
+            ("winter", 8) => new FestivalScheduleInfo("Forest", "煤矿森林", 900, 1400),
+            ("winter", 25) => new FestivalScheduleInfo("Town", "鹈鹕镇广场", 900, 1400),
+            _ => default!
+        };
+        return info is not null;
     }
 }

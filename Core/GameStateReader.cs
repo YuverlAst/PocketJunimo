@@ -834,13 +834,24 @@ public sealed class GameStateReader
     {
         try
         {
+            string? festVenue = null;
+            int festStart = 0;
+            if (Utility.isFestivalDay(Game1.dayOfMonth, Game1.season) &&
+                DailyStrategyPlanner.TryGetFestivalInfo(Game1.currentSeason, Game1.dayOfMonth, out var festInfo))
+            {
+                festVenue = festInfo.VenueInternalName;
+                festStart = festInfo.StartTime;
+            }
+
             return new WorldUnlockFlags
             {
                 HasTownKey = Game1.player.HasTownKey,
                 IsCommunityCenterComplete = Game1.MasterPlayer.hasCompletedCommunityCenter(),
                 HasRustyKey = Game1.player.hasRustyKey,
                 HasBusUnlocked = Game1.MasterPlayer.mailReceived.Contains("ccVault"),
-                HasIslandUnlocked = Game1.MasterPlayer.mailReceived.Contains("willyBoatFixed")
+                HasIslandUnlocked = Game1.MasterPlayer.mailReceived.Contains("willyBoatFixed"),
+                FestivalLockedVenue = festVenue,
+                FestivalStartTime = festStart
             };
         }
         catch

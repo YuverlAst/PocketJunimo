@@ -194,4 +194,59 @@ public class DailyStrategyPlannerTests
         Assert.Contains("差56", winterWarn);
         Assert.Contains("加热器", winterWarn);
     }
+
+    [Fact]
+    public void BuildBestFishingSpotHint_DoesNotRecommendWoodskipWhenAlreadyOwnedOrDonated()
+    {
+        // 秋晴天：献祭缺木跃鱼(734)且箱子里没有 -> 提示可去秘密森林补钓木跃鱼
+        var needWoodskip = new DayContextSnapshot
+        {
+            Season = "fall",
+            DayOfMonth = 12,
+            MissingBundleItemIds = new HashSet<string> { "734" },
+            OwnedItemIds = new HashSet<string>()
+        };
+        Assert.Contains("木跃鱼", DailyStrategyPlanner.BuildBestFishingSpotHint(needWoodskip, isWetWeather: false));
+
+        // 箱子里已有木跃鱼(734) -> 绝不再推荐去秘密森林钓木跃鱼
+        var ownedWoodskip = new DayContextSnapshot
+        {
+            Season = "fall",
+            DayOfMonth = 12,
+            MissingBundleItemIds = new HashSet<string> { "734" },
+            OwnedItemIds = new HashSet<string> { "734" }
+        };
+        string ownedHint = DailyStrategyPlanner.BuildBestFishingSpotHint(ownedWoodskip, isWetWeather: false);
+        Assert.DoesNotContain("木跃鱼", ownedHint);
+        Assert.DoesNotContain("秘密森林", ownedHint);
+    }
+
+    [Fact]
+    public void SpiritsEveFestival_ProvidesExact2200WindowAndBlocksTownBeforeStart()
+    {
+        var spiritsEve = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "fall",
+            DayOfMonth = 27,
+            TimeOfDay = 1420,
+            IsFestivalToday = true,
+            FestivalName = "万灵节"
+        };
+
+        var plan = DailyStrategyPlanner.Build(spiritsEve, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.Contains(plan.HardBoundaries, b => b.Contains("22:00-23:50") && b.Contains("鹈鹕镇广场") && b.Contains("封锁布置"));
+        Assert.Contains(plan.P0MustDo, p => p.Contains("22:00-23:50") && p.Contains("万灵节"));
+
+        // 14:20 万灵节开放前，镇广场与镇上拖车均不可进入
+        var unlocks = new WorldUnlockFlags { FestivalLockedVenue = "Town", FestivalStartTime = 2200 };
+        var townAt1420 = LocationAccessEvaluator.EvaluateLocationAccess("Town", 1420, 27, false, 5, unlocks);
+        var trailerAt1420 = LocationAccessEvaluator.EvaluateLocationAccess("Trailer", 1420, 27, false, 5, unlocks);
+        var mountainAt1420 = LocationAccessEvaluator.EvaluateLocationAccess("Mountain", 1420, 27, false, 5, unlocks);
+
+        Assert.False(townAt1420.CanEnter);
+        Assert.Contains("22:00后开放", townAt1420.BlockReason);
+        Assert.False(trailerAt1420.CanEnter);
+        Assert.True(mountainAt1420.CanEnter);
+    }
 }

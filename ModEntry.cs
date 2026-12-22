@@ -354,6 +354,9 @@ public sealed class ModEntry : Mod
     {
         var dayCtx = _stateReader!.CaptureDayContext();
         var ownedItems = InventoryScanner.ScanAllOwnedItems();
+        dayCtx.OwnedItemIds = new HashSet<string>(
+            ownedItems.Where(o => !string.IsNullOrWhiteSpace(o.BareItemId) && o.Stack > 0).Select(o => o.BareItemId),
+            StringComparer.OrdinalIgnoreCase);
         dayCtx.HayInStorage = ownedItems
             .Where(o => string.Equals(o.BareItemId, "178", StringComparison.OrdinalIgnoreCase) && o.Stack > 0)
             .Sum(o => o.Stack);

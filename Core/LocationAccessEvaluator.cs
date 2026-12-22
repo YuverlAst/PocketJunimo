@@ -10,6 +10,10 @@ public sealed class WorldUnlockFlags
     public bool HasRustyKey { get; init; }
     public bool HasBusUnlocked { get; init; }
     public bool HasIslandUnlocked { get; init; }
+    /// <summary>今日若为封锁会场型节日，记录被封锁的室外会场内部名（Town / Beach / Forest）。</summary>
+    public string? FestivalLockedVenue { get; init; }
+    /// <summary>今日节日的开放时间（如万灵节 2200）；开放前该会场及其依赖通行入口均不可进入。</summary>
+    public int FestivalStartTime { get; init; }
 }
 
 public sealed record ScheduleStop(
@@ -45,6 +49,16 @@ public static class LocationAccessEvaluator
         unlocks ??= new WorldUnlockFlags();
         string loc = locationInternalName.Trim();
         int dow = dayOfMonth % 7; // 1=周一, 2=周二, 3=周三, 4=周四, 5=周五, 6=周六, 0=周日
+
+        // 0. 节日会场封锁：节日开放前会场处于“正在布置中”无法进入（如万灵节 22:00 前无法进入镇广场及镇上建筑）
+        if (!string.IsNullOrWhiteSpace(unlocks.FestivalLockedVenue) &&
+            unlocks.FestivalStartTime > 0 &&
+            timeOfDay < unlocks.FestivalStartTime &&
+            IsLocationBlockedByFestivalVenue(loc, unlocks.FestivalLockedVenue))
+        {
+            string openStr = AdvisorRuleEngine.FormatTime(unlocks.FestivalStartTime);
+            return new LocationAccessResult(false, $"节日布置中({openStr}后开放)");
+        }
 
         // 1. 特殊进度解锁区域
         if (loc.Equals("Sewer", StringComparison.OrdinalIgnoreCase) && !unlocks.HasRustyKey)
@@ -180,6 +194,43 @@ public static class LocationAccessEvaluator
 
         // 其余室外区域（Town/Forest/Mountain/Beach/Tent 等）默认随时可进
         return new LocationAccessResult(true, "");
+    }
+
+    private static readonly HashSet<string> TownDependentInteriorMaps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "SeedShop",
+        "Saloon",
+        "Blacksmith",
+        "Hospital",
+        "ArchaeologyHouse",
+        "JojaMart",
+        "Trailer",
+        "Trailer_Big",
+        "JoshHouse",
+        "HaleyHouse",
+        "SamHouse",
+        "ManorHouse",
+        "CommunityCenter",
+        "HarveyRoom"
+    };
+
+    private static bool IsLocationBlockedByFestivalVenue(string loc, string festivalVenue)
+    {
+        if (loc.Equals(festivalVenue, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (festivalVenue.Equals("Town", StringComparison.OrdinalIgnoreCase) && TownDependentInteriorMaps.Contains(loc))
+            return true;
+
+        if (festivalVenue.Equals("Beach", StringComparison.OrdinalIgnoreCase) &&
+            (loc.Equals("FishShop", StringComparison.OrdinalIgnoreCase) || loc.Equals("ElliottHouse", StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        if (festivalVenue.Equals("Forest", StringComparison.OrdinalIgnoreCase) &&
+            (loc.Equals("AnimalShop", StringComparison.OrdinalIgnoreCase) || loc.Equals("LeahHouse", StringComparison.OrdinalIgnoreCase) || loc.Equals("WizardHouse", StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        return false;
     }
 
     /// <summary>

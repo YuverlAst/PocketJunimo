@@ -64,7 +64,8 @@ public sealed class AdvisorRuleEngine
         {
             var rainFish = _guide.FindFishForSeasonAndWeather(ctx.Season, isRaining: true);
             var neededToday = rainFish
-                .Where(f => ctx.MissingBundleItemIds.Count == 0 || ctx.MissingBundleItemIds.Contains(f.ItemId))
+                .Where(f => (ctx.MissingBundleItemIds.Count == 0 || ctx.MissingBundleItemIds.Contains(f.ItemId))
+                    && !ctx.OwnedItemIds.Contains(f.ItemId))
                 .ToList();
 
             if (neededToday.Count > 0)
