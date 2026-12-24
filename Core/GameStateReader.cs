@@ -26,6 +26,10 @@ public sealed class GameStateReader
         int day = Game1.dayOfMonth;
         bool isGreenRainToday = Game1.isGreenRain;
         bool isGreenRainTomorrow = day < 28 && Utility.isGreenRainDay(day + 1, Game1.season);
+        bool isRainingTomorrow = isGreenRainTomorrow
+            || string.Equals(Game1.weatherForTomorrow, Game1.weather_rain, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Game1.weatherForTomorrow, Game1.weather_lightning, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Game1.weatherForTomorrow, Game1.weather_green_rain, StringComparison.OrdinalIgnoreCase);
 
         bool isBooksellerToday = false;
         try
@@ -75,6 +79,9 @@ public sealed class GameStateReader
         int farmAnimalCount = 0;
         int hayInSilos = 0;
         int hayCapacity = 0;
+        int farmSprinklerCount = 0;
+        int highestCoopTier = 0;
+        int highestBarnTier = 0;
         try
         {
             if (farm is not null)
@@ -82,11 +89,60 @@ public sealed class GameStateReader
                 farmAnimalCount = farm.getAllFarmAnimals().Count;
                 hayInSilos = Math.Max(0, farm.piecesOfHay.Value);
                 hayCapacity = Math.Max(0, farm.GetHayCapacity());
+
+                foreach (var obj in farm.objects.Values)
+                {
+                    if (obj is not null && obj.IsSprinkler())
+                        farmSprinklerCount++;
+                }
+
+                foreach (var building in farm.buildings)
+                {
+                    string bType = building?.buildingType.Value ?? "";
+                    if (bType.Equals("Deluxe Coop", StringComparison.OrdinalIgnoreCase))
+                        highestCoopTier = Math.Max(highestCoopTier, 3);
+                    else if (bType.Equals("Big Coop", StringComparison.OrdinalIgnoreCase))
+                        highestCoopTier = Math.Max(highestCoopTier, 2);
+                    else if (bType.Equals("Coop", StringComparison.OrdinalIgnoreCase))
+                        highestCoopTier = Math.Max(highestCoopTier, 1);
+                    else if (bType.Equals("Deluxe Barn", StringComparison.OrdinalIgnoreCase))
+                        highestBarnTier = Math.Max(highestBarnTier, 3);
+                    else if (bType.Equals("Big Barn", StringComparison.OrdinalIgnoreCase))
+                        highestBarnTier = Math.Max(highestBarnTier, 2);
+                    else if (bType.Equals("Barn", StringComparison.OrdinalIgnoreCase))
+                        highestBarnTier = Math.Max(highestBarnTier, 1);
+                }
             }
         }
         catch
         {
-            // 忽略农场畜牧数据读取异常
+            // 忽略农场畜牧与建筑数据读取异常
+        }
+
+        int wateringCanLevel = -1;
+        int pickaxeLevel = -1;
+        int axeLevel = -1;
+        bool isToolBeingUpgraded = false;
+        try
+        {
+            isToolBeingUpgraded = Game1.player.toolBeingUpgraded.Value is not null;
+            void InspectTool(Item? item)
+            {
+                if (item is StardewValley.Tools.WateringCan wc)
+                    wateringCanLevel = Math.Max(wateringCanLevel, wc.UpgradeLevel);
+                else if (item is StardewValley.Tools.Pickaxe pk)
+                    pickaxeLevel = Math.Max(pickaxeLevel, pk.UpgradeLevel);
+                else if (item is StardewValley.Tools.Axe ax)
+                    axeLevel = Math.Max(axeLevel, ax.UpgradeLevel);
+            }
+
+            foreach (Item? item in Game1.player.Items)
+                InspectTool(item);
+            InspectTool(Game1.player.toolBeingUpgraded.Value);
+        }
+        catch
+        {
+            // 忽略工具等级读取异常
         }
 
         return new DayContextSnapshot
@@ -100,6 +156,7 @@ public sealed class GameStateReader
             IsSnowing = Game1.isSnowing,
             IsGreenRainToday = isGreenRainToday,
             IsGreenRainTomorrow = isGreenRainTomorrow,
+            IsRainingTomorrow = isRainingTomorrow,
             DailyLuck = Game1.player.DailyLuck,
             IsFestivalToday = isFestivalToday,
             FestivalName = festivalName,
@@ -109,6 +166,16 @@ public sealed class GameStateReader
             Stamina = (int)Math.Round(Game1.player.Stamina),
             MaxStamina = Game1.player.MaxStamina,
             FreeInventorySlots = freeSlots,
+            MaxInventorySlots = Game1.player.MaxItems,
+            DeepestMineLevel = Game1.player.deepestMineLevel,
+            FarmingLevel = Game1.player.FarmingLevel,
+            WateringCanUpgradeLevel = wateringCanLevel,
+            PickaxeUpgradeLevel = pickaxeLevel,
+            AxeUpgradeLevel = axeLevel,
+            IsToolBeingUpgraded = isToolBeingUpgraded,
+            FarmSprinklerCount = farmSprinklerCount,
+            HighestCoopTier = highestCoopTier,
+            HighestBarnTier = highestBarnTier,
             CurrentLocationInternalName = Game1.player.currentLocation?.Name ?? "Farm",
             CurrentLocationName = LocationNameMapper.GetReadableName(
                 Game1.player.currentLocation?.Name,

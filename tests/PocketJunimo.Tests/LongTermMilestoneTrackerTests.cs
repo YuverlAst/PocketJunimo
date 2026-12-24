@@ -7,14 +7,16 @@ namespace PocketJunimo.Tests;
 public class LongTermMilestoneTrackerTests
 {
     [Fact]
-    public void BoilerRoomMinecart_TriggersEarlyWhenLockedAndSilencesWhenUnlocked()
+    public void BoilerRoomMinecart_TriggersEarlyWhenLockedAndDoesNotShadowLateSpringCrops()
     {
+        // 春 15 未解锁矿车 -> 优先提示矿车
         var ctx = new DayContextSnapshot
         {
             Year = 1,
             Season = "spring",
-            DayOfMonth = 18,
+            DayOfMonth = 15,
             HasMinecartsUnlocked = false,
+            DeepestMineLevel = 35,
             UncompletedBoilerBundles = new List<string> { "铁匠收集包(差1格)" }
         };
 
@@ -22,13 +24,55 @@ public class LongTermMilestoneTrackerTests
         Assert.NotNull(m);
         Assert.Equal("LONGTERM-MINECART", m!.Id);
         Assert.Contains("现在做什么", m.Level2);
+        Assert.Contains("35 层", m.Level3);
         Assert.Contains("铁匠收集包(差1格)", m.Level3);
 
-        // 解锁矿车后，春18转而提醒温室春季作物留样
-        ctx.HasMinecartsUnlocked = true;
-        var m2 = LongTermMilestoneTracker.EvaluatePrimaryMilestone(ctx);
-        Assert.NotNull(m2);
-        Assert.Equal("LONGTERM-GREENHOUSE", m2!.Id);
+        // 春 18~28 限时春作物防错过，即使矿车未解锁也绝不被矿车遮挡
+        ctx.DayOfMonth = 20;
+        var mLateSpring = LongTermMilestoneTracker.EvaluatePrimaryMilestone(ctx);
+        Assert.NotNull(mLateSpring);
+        Assert.Equal("LONGTERM-GREENHOUSE", mLateSpring!.Id);
+        Assert.Contains("防风草", mLateSpring.Level2);
+    }
+
+    [Fact]
+    public void Backpack12SlotsAndQualitySprinklers_TriggerPrioritizedProgressionTips()
+    {
+        // 12 格背包且资金已够 2000g（非春11~13草莓备战期）-> 强推扩 24 格背包
+        var bagCtx = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "spring",
+            DayOfMonth = 15,
+            Money = 2400,
+            MaxInventorySlots = 12
+        };
+        var bagM = LongTermMilestoneTracker.EvaluatePrimaryMilestone(bagCtx);
+        Assert.NotNull(bagM);
+        Assert.Equal("LONGTERM-BACKPACK", bagM!.Id);
+        Assert.Contains("24 格背包", bagM.Title);
+
+        // 春 12 复活节前资金 < 3000g 时不抢草莓预算
+        bagCtx.DayOfMonth = 12;
+        var preFestM = LongTermMilestoneTracker.EvaluatePrimaryMilestone(bagCtx);
+        Assert.True(preFestM is null || preFestM.Id != "LONGTERM-BACKPACK");
+
+        // 耕种满 6 级、农场 0 洒水器 -> 提醒铺优质洒水器解放双手
+        var sprCtx = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "summer",
+            DayOfMonth = 10,
+            MaxInventorySlots = 24,
+            FarmingLevel = 6,
+            FarmSprinklerCount = 0,
+            DeepestMineLevel = 65
+        };
+        var sprM = LongTermMilestoneTracker.EvaluatePrimaryMilestone(sprCtx);
+        Assert.NotNull(sprM);
+        Assert.Equal("LONGTERM-SPRINKLERS", sprM!.Id);
+        Assert.Contains("优质洒水器", sprM.Title);
+        Assert.Contains("65 层", sprM.Level3);
     }
 
     [Fact]

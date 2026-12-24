@@ -26,6 +26,8 @@ public sealed class DailyStrategySkeleton
     public string BestFishingSpotHint { get; set; } = "";
     public List<string> P0MustDo { get; } = new();
     public string P1MainAxis { get; set; } = "";
+    /// <summary>结合真实存档进度算出的「今日最值基建/换季动作」（如换季买种、明日雨天升水壶、买24格背包、造优质洒水器、找罗宾建鸡舍畜棚）。</summary>
+    public string ProgressionAction { get; set; } = "";
     public List<PlannedNpcGift> AllocatedNpcGifts { get; } = new();
     public List<string> P2OnTheWay { get; } = new();
     public List<SkippedNpcEntry> P3SkippedNpcs { get; } = new();
@@ -80,6 +82,12 @@ public sealed class DailyStrategySkeleton
                     ? "今日下雨免浇水，整理背包工具即可早出门"
                     : (ctx.Season == "winter" ? "冬季室外免浇水，看电视整理工具后出门" : "先收菜浇水、看电视后整理背包出门");
                 lines.Add($"{startClock} {morningTask}。");
+            }
+
+            if (!string.IsNullOrWhiteSpace(ProgressionAction))
+            {
+                string progTime = ctx.TimeOfDay < 900 ? "09:00" : startClock;
+                lines.Add($"{progTime} 今日基建：{ProgressionAction}。");
             }
 
             if (!string.IsNullOrWhiteSpace(P1MainAxis))
@@ -198,7 +206,14 @@ public static class DailyStrategyPlanner
         if (!isWetWeather && season != "winter" && ctx.TimeOfDay < 900)
             plan.P0MustDo.Add("晴天晨间先收菜浇水、喂动物");
 
-        // 5. P1 今日核心主轴（一次只抓 1 个，附精确钓鱼水域或矿井目标）
+        // 5. P1 今日核心主轴（一次只抓 1 个，结合真实矿井进度、钓鱼水域或换季播种）
+        plan.ProgressionAction = BuildProgressionAction(ctx);
+        if (!string.IsNullOrWhiteSpace(plan.ProgressionAction)
+            && (ctx.DayOfMonth == 1 || plan.ProgressionAction.Contains("明日下雨") || plan.ProgressionAction.Contains("24 格背包")))
+        {
+            plan.P0MustDo.Add(plan.ProgressionAction);
+        }
+
         plan.P1MainAxis = BuildP1MainAxis(ctx, season, isWetWeather, plan.BestFishingSpotHint, dailyTips);
 
         // 6. P2 同方向顺路高性价比支线
@@ -250,10 +265,25 @@ public static class DailyStrategyPlanner
         }
         if (season == "winter" && ctx.DayOfMonth is >= 15 and <= 17 && ctx.TimeOfDay >= 1500)
             return "17:00后前往海滩夜市与潜艇钓鱼（水滴鱼/珍珠）";
+        if (ctx.DayOfMonth == 1 && season is "spring" or "summer" or "fall")
+            return season switch
+            {
+                "spring" => "春1日开局清田播种，留体力并顺路去皮埃尔买种子",
+                "summer" => "夏1日换季买种与大面积播种（首选蓝莓/甜瓜）",
+                _ => "秋1日换季买种与大面积播种（首选蔓越莓/南瓜）"
+            };
         if (isWetWeather)
             return $"趁免浇水优先钓鱼：{fishingSpotHint}";
         if (ctx.DailyLuck >= 0.02 && ctx.Stamina >= 120)
+        {
+            if (ctx.DeepestMineLevel >= 120)
+                return "好运日适合下矿刷矿石或探索深层矿洞（普通矿井已通120层）";
+            if (ctx.DeepestMineLevel is >= 0 and < 80)
+                return $"好运日优先下矿冲层（当前最深{ctx.DeepestMineLevel}层，冲到80层开电梯拿金矿造洒水器）";
+            if (ctx.DeepestMineLevel is >= 80 and < 120)
+                return $"好运日优先下矿冲层（当前最深{ctx.DeepestMineLevel}层，冲120层拿骷髅钥匙）";
             return "好运日优先下矿冲层（每5层开电梯，攒矿石造洒水器/升工具）";
+        }
         if (ctx.DailyLuck <= -0.02 || ctx.Stamina < 90)
             return "运势/体力偏低不硬冲矿，优先镇上跑腿、社交送礼、采集或整理农场";
 
@@ -504,6 +534,110 @@ public static class DailyStrategyPlanner
         }
 
         return "";
+    }
+
+    /// <summary>
+    /// 基于真实存档进度（换季首日、明日下雨、12格背包、0洒水器、未建筒仓/鸡舍/畜棚）生成当天最值得执行的 1 条基建/发育动作。
+    /// </summary>
+    public static string BuildProgressionAction(DayContextSnapshot? ctx)
+    {
+        if (ctx is null || ctx.IsFestivalToday)
+            return "";
+
+        string season = (ctx.Season ?? "spring").Trim().ToLowerInvariant();
+        int day = ctx.DayOfMonth;
+        int dayOfWeek = day % 7; // 0=周日, 2=周二, 3=周三, 5=周五
+
+        // 1. 换季首日：全年最关键的买种播种日
+        if (day == 1 && season is "spring" or "summer" or "fall")
+        {
+            return season switch
+            {
+                "spring" when ctx.Year <= 1 => "春1日开局：先清田种下防风草，有余钱去皮埃尔买土豆/四季豆种子",
+                "summer" => "夏1日换季播种日：优先去皮埃尔买蓝莓/甜瓜主力种子并当天种下（别错过首轮收成）",
+                "fall" => "秋1日换季播种日：优先去皮埃尔买蔓越莓/南瓜主力种子并当天种下",
+                _ => ""
+            };
+        }
+
+        // 2. 明日下雨 -> 今日浇完地后送水壶去克林特升级（零耽误种地）
+        bool clintOpenToday = !(ctx.IsCommunityCenterComplete && dayOfWeek == 5) && ctx.TimeOfDay < 1540;
+        if (clintOpenToday
+            && !ctx.IsToolBeingUpgraded
+            && day < 28
+            && season != "winter"
+            && ctx.IsRainingTomorrow
+            && ctx.WateringCanUpgradeLevel is >= 0 and < 2)
+        {
+            int cost = ctx.WateringCanUpgradeLevel == 0 ? 2000 : 5000;
+            if (ctx.Money >= cost)
+            {
+                string mat = ctx.WateringCanUpgradeLevel == 0 ? "5铜锭+2000g" : "5铁锭+5000g";
+                return $"明日下雨免浇水：今天浇完地后，16:00前带水壶与{mat}去克林特升级（后天取回零耽误）";
+            }
+        }
+
+        // 3. 12 格背包急需扩容到 24 格
+        bool pierreOpenToday = !(dayOfWeek == 3 && !ctx.IsCommunityCenterComplete) && ctx.TimeOfDay < 1640;
+        bool savingForStrawberry = ctx.Year <= 1 && season == "spring" && day is >= 11 and <= 13 && ctx.Money < 3500;
+        if (pierreOpenToday
+            && !savingForStrawberry
+            && ctx.MaxInventorySlots is > 0 and <= 12
+            && ctx.Money >= 2000)
+        {
+            return "资金已够 2,000g：09:00-17:00顺路去皮埃尔柜台右侧买 24 格背包（告别12格爆包）";
+        }
+
+        // 4. 耕种满 6 级但农场 0 洒水器
+        if (ctx.FarmSprinklerCount == 0 && ctx.FarmingLevel >= 6 && season != "winter")
+        {
+            return "耕种已6级但农场0洒水器：优先凑铁锭+金锭+精炼石英造优质洒水器，解放每天浇水体力";
+        }
+
+        // 5. 夏/秋未建筒仓/鸡舍/畜棚且资金达标（罗宾周二休息）
+        bool robinOpenToday = dayOfWeek != 2 && ctx.TimeOfDay < 1600;
+        if (robinOpenToday
+            && !ctx.HasGreenhouseUnlocked
+            && !ctx.IsJojaRoute
+            && ctx.Year <= 1
+            && season is "summer" or "fall"
+            && ctx.HighestCoopTier >= 0)
+        {
+            if (ctx.HayCapacity <= 0 && ctx.Money >= 500)
+                return "顺路带100石+10黏土+5铜锭+100g找罗宾建筒仓，之后割草自动存干草";
+            if (ctx.HighestCoopTier == 0 && ctx.Money >= 4000)
+                return "资金已够：带300木+100石+4000g找罗宾建鸡舍，提前为入冬前温室动物包打底";
+            if (ctx.HighestBarnTier == 0 && ctx.Money >= 6000)
+                return "资金已够：带350木+150石+6000g找罗宾建畜棚，提前为入冬前温室大号奶打底";
+        }
+
+        return "";
+    }
+
+    /// <summary>生成精简的真实存档基建进度摘要，供 AI「资源与任务取舍」精准决策。</summary>
+    public static string BuildInfrastructureSummary(DayContextSnapshot? ctx)
+    {
+        if (ctx is null)
+            return "";
+
+        var parts = new List<string>();
+        if (ctx.MaxInventorySlots is > 0 and < 36)
+            parts.Add($"背包{ctx.MaxInventorySlots}格");
+        if (ctx.DeepestMineLevel >= 0)
+            parts.Add(ctx.DeepestMineLevel >= 120 ? "矿井已通120层" : $"矿井最深{ctx.DeepestMineLevel}层");
+        if (ctx.FarmingLevel >= 0)
+            parts.Add($"耕种{ctx.FarmingLevel}级");
+        if (ctx.FarmSprinklerCount >= 0)
+            parts.Add($"农场洒水器{ctx.FarmSprinklerCount}台");
+        if (ctx.HighestCoopTier >= 0 || ctx.HighestBarnTier >= 0)
+        {
+            string silo = ctx.HayCapacity > 0 ? "有筒仓" : "无筒仓";
+            string coop = ctx.HighestCoopTier switch { 1 => "普通鸡舍", 2 => "大鸡舍", 3 => "豪华鸡舍", _ => "无鸡舍" };
+            string barn = ctx.HighestBarnTier switch { 1 => "普通畜棚", 2 => "大畜棚", 3 => "豪华畜棚", _ => "无畜棚" };
+            parts.Add($"{silo}/{coop}/{barn}");
+        }
+
+        return string.Join(" | ", parts);
     }
 
     /// <summary>

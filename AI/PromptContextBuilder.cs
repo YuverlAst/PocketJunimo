@@ -58,6 +58,8 @@ public static class PromptContextBuilder
             string hayWarn = DailyStrategyPlanner.BuildWinterHayWarning(ctx);
             if (!string.IsNullOrWhiteSpace(hayWarn))
                 sb.AppendLine($"【动物过冬储粮】{hayWarn}");
+            if (!string.IsNullOrWhiteSpace(skeleton.ProgressionAction) && skeleton.ProgressionAction.Contains("明日下雨"))
+                sb.AppendLine($"【明日雨天升级窗口】{skeleton.ProgressionAction}");
             var nonActTips = dailyTips
                 .Where(t => !t.Id.StartsWith("ACT-", StringComparison.OrdinalIgnoreCase)
                     && !t.Id.StartsWith("LONGTERM-", StringComparison.OrdinalIgnoreCase))
@@ -85,6 +87,9 @@ public static class PromptContextBuilder
         {
             if (!string.IsNullOrWhiteSpace(skeleton.SeasonStageFocus))
                 sb.AppendLine($"【当季发展侧重】{skeleton.SeasonStageFocus}");
+            string infraSummary = DailyStrategyPlanner.BuildInfrastructureSummary(ctx);
+            if (!string.IsNullOrWhiteSpace(infraSummary))
+                sb.AppendLine($"【当前基建进度】{infraSummary}");
             var longTerm = LongTermMilestoneTracker.EvaluatePrimaryMilestone(ctx);
             if (longTerm is not null && !string.IsNullOrWhiteSpace(longTerm.ShortTradeoffSummary))
                 sb.AppendLine($"【当前长线目标】{longTerm.ShortTradeoffSummary}");
@@ -109,7 +114,10 @@ public static class PromptContextBuilder
 
         var parts = new List<string>();
         if (skeleton.P0MustDo.Count > 0)
-            parts.Add($"P0:{skeleton.P0MustDo[0]}");
+            parts.Add($"P0:{string.Join("；", skeleton.P0MustDo.Take(2))}");
+        if (!string.IsNullOrWhiteSpace(skeleton.ProgressionAction)
+            && !skeleton.P0MustDo.Take(2).Contains(skeleton.ProgressionAction))
+            parts.Add($"今日基建:{skeleton.ProgressionAction}");
         if (skeleton.AllocatedNpcGifts.Count > 0)
         {
             string alloc = string.Join("、", skeleton.AllocatedNpcGifts.Take(4).Select(a => $"{a.Npc.DisplayName}->{a.Gift.DisplayName}"));

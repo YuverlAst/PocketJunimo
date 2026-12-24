@@ -249,4 +249,61 @@ public class DailyStrategyPlannerTests
         Assert.False(trailerAt1420.CanEnter);
         Assert.True(mountainAt1420.CanEnter);
     }
+
+    [Fact]
+    public void ProgressionActions_ConnectDay1PlantingRainWateringCanAndBackpackToTodayRoute()
+    {
+        // 1. 夏 1 换季首日 -> 今日顺路动线主轴与 P0 均指向买种播种
+        var summerDay1 = new DayContextSnapshot { Year = 1, Season = "summer", DayOfMonth = 1, TimeOfDay = 600, Money = 5000 };
+        var d1Plan = DailyStrategyPlanner.Build(summerDay1, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.Contains("蓝莓", d1Plan.ProgressionAction);
+        Assert.Contains("夏1日", d1Plan.P1MainAxis);
+        Assert.Contains("蓝莓", d1Plan.BuildOfflineRouteAdvice(summerDay1));
+
+        // 2. 明日下雨 + 普通水壶 + 资金够 2000g -> 今日浇完水去克林特无损升级水壶
+        var rainTomorrow = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "spring",
+            DayOfMonth = 16,
+            TimeOfDay = 800,
+            Money = 2500,
+            IsRainingTomorrow = true,
+            WateringCanUpgradeLevel = 0,
+            IsToolBeingUpgraded = false
+        };
+        var wcPlan = DailyStrategyPlanner.Build(rainTomorrow, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.Contains("明日下雨", wcPlan.ProgressionAction);
+        Assert.Contains("克林特", wcPlan.ProgressionAction);
+        string prioPrompt = PromptContextBuilder.BuildUserPrompt(
+            AiPromptPreset.PriorityAndBundle, rainTomorrow, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.Contains("【明日雨天升级窗口】", prioPrompt);
+
+        // 3. 12 格背包且资金够 2000g（非周三）-> 注入今日动线与基建进度摘要
+        var bag12 = new DayContextSnapshot
+        {
+            Year = 1,
+            Season = "summer",
+            DayOfMonth = 4, // 周四，皮埃尔开门
+            TimeOfDay = 800,
+            Money = 2200,
+            MaxInventorySlots = 12,
+            DeepestMineLevel = 45,
+            FarmingLevel = 5,
+            FarmSprinklerCount = 0,
+            HighestCoopTier = 0,
+            HighestBarnTier = 0
+        };
+        var bagPlan = DailyStrategyPlanner.Build(bag12, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.Contains("24 格背包", bagPlan.ProgressionAction);
+        string routePrompt = PromptContextBuilder.BuildUserPrompt(
+            AiPromptPreset.TodayRoute, bag12, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        string tradePrompt = PromptContextBuilder.BuildUserPrompt(
+            AiPromptPreset.DecisionTradeoff, bag12, Array.Empty<ProgressiveTip>(), Array.Empty<QuestAdvice>(), Array.Empty<NpcProfile>());
+        Assert.Contains("24 格背包", routePrompt);
+        Assert.Contains("【当前基建进度】", tradePrompt);
+        Assert.Contains("背包12格", tradePrompt);
+        Assert.Contains("矿井最深45层", tradePrompt);
+        Assert.Contains("无鸡舍/无畜棚", tradePrompt);
+    }
 }

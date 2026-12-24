@@ -11,6 +11,8 @@ public sealed class DayContextSnapshot
     public bool IsSnowing { get; set; }
     public bool IsGreenRainToday { get; set; }
     public bool IsGreenRainTomorrow { get; set; }
+    /// <summary>明日天气预报是否为雨天/雷雨/绿雨（用于触发「今日浇完水送水壶升级」黄金窗口）。</summary>
+    public bool IsRainingTomorrow { get; set; }
     public double DailyLuck { get; set; }
     public bool IsFestivalToday { get; set; }
     public string FestivalName { get; set; } = "";
@@ -20,6 +22,26 @@ public sealed class DayContextSnapshot
     public int Stamina { get; set; }
     public int MaxStamina { get; set; } = 270;
     public int FreeInventorySlots { get; set; }
+    /// <summary>玩家背包总容量（12 / 24 / 36；默认 36 以避免测试桩误触发扩包提示）。</summary>
+    public int MaxInventorySlots { get; set; } = 36;
+    /// <summary>矿井历史最深层数（-1 表示未采集，0~120+ 为真实层数）。</summary>
+    public int DeepestMineLevel { get; set; } = -1;
+    /// <summary>耕种技能等级（-1 表示未采集，6 级解锁优质洒水器）。</summary>
+    public int FarmingLevel { get; set; } = -1;
+    /// <summary>水壶升级等级（-1 未知，0 普通 / 1 铜 / 2 钢 / 3 金 / 4 铱）。</summary>
+    public int WateringCanUpgradeLevel { get; set; } = -1;
+    /// <summary>镐子升级等级（-1 未知，0~4）。</summary>
+    public int PickaxeUpgradeLevel { get; set; } = -1;
+    /// <summary>斧头升级等级（-1 未知，0~4，2=钢斧可进秘密森林）。</summary>
+    public int AxeUpgradeLevel { get; set; } = -1;
+    /// <summary>当前是否有工具正在克林特铁匠铺升级中。</summary>
+    public bool IsToolBeingUpgraded { get; set; }
+    /// <summary>农场当前已摆放的洒水器数量（-1 表示未采集）。</summary>
+    public int FarmSprinklerCount { get; set; } = -1;
+    /// <summary>农场最高级鸡舍等级（-1 未知，0 无，1 普通鸡舍，2 大鸡舍，3 豪华鸡舍）。</summary>
+    public int HighestCoopTier { get; set; } = -1;
+    /// <summary>农场最高级畜棚等级（-1 未知，0 无，1 普通畜棚，2 大畜棚，3 豪华畜棚）。</summary>
+    public int HighestBarnTier { get; set; } = -1;
     public string CurrentLocationInternalName { get; set; } = "Farm";
     public string CurrentLocationName { get; set; } = "农场";
     public bool HasHorse { get; set; }
