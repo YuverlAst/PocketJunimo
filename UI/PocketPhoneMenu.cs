@@ -23,15 +23,6 @@ public sealed class PocketPhoneMenu : IClickableMenu
         Advisor = 3
     }
 
-    private sealed class InteractiveCard
-    {
-        public string Id { get; init; } = "";
-        public Rectangle Bounds { get; set; }
-        public Rectangle SecondaryBounds { get; set; }
-        public Action? PrimaryAction { get; init; }
-        public Action? SecondaryAction { get; init; }
-    }
-
     private readonly ModConfig _config;
     private readonly PhoneTheme _theme;
     private readonly Action _reloadTheme;
@@ -62,7 +53,11 @@ public sealed class PocketPhoneMenu : IClickableMenu
     private int _toastTicks;
     private readonly InputNavigationGuard _inputGuard = new(navCooldownMs: 175, actionCooldownMs: 170);
 
-    private readonly List<InteractiveCard> _cards = new();
+    private readonly PhoneLayoutCache _layoutCache = new();
+    private List<CachedCardItem> InteractiveCards => _layoutCache.InteractiveCards;
+    private int ContentOriginX => _viewportRect.X + 10;
+    private int ContentOriginY => _viewportRect.Y + 10 - _scrollOffset;
+    private int ComputeContentWidth() => Math.Max(120, _viewportRect.Width - 20 - (_maxScroll > 0 ? (_theme.IsNativeWoodStyle ? 22 : 8) : 0));
     private readonly Rectangle[] _tabRects = new Rectangle[4];
     private Rectangle _closeBtnRect;
     private Rectangle _homeBtnRect;
@@ -215,6 +210,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
     public override void gameWindowSizeChanged(Rectangle oldBounds, Rectangle newBounds)
     {
         RecalculateLayout();
+        _layoutCache.MarkDirty();
     }
 
     public override void update(GameTime time)
@@ -245,6 +241,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
         _activeTab = tab;
         _scrollOffset = 0;
         _selectedIndex = 0;
+        _layoutCache.MarkDirty();
         Game1.playSound("smallSelect");
     }
 
@@ -255,6 +252,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
         _tips = snap.tips;
         _quests = snap.quests;
         _npcs = snap.npcs;
+        _layoutCache.MarkDirty();
     }
 
     private int GetRevealLevel(string id) => _revealLevels.TryGetValue(id, out int lv) ? lv : 1;
@@ -263,6 +261,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
     {
         int cur = GetRevealLevel(id);
         _revealLevels[id] = cur >= maxLevel ? 1 : cur + 1;
+        _layoutCache.MarkDirty();
         Game1.playSound("shwip");
     }
 
@@ -287,9 +286,9 @@ public sealed class PocketPhoneMenu : IClickableMenu
     public void TriggerGamepadPrimaryAction()
     {
         if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
-            _selectedIndex >= 0 && _selectedIndex < _cards.Count)
+            _selectedIndex >= 0 && _selectedIndex < InteractiveCards.Count)
         {
-            _cards[_selectedIndex].PrimaryAction?.Invoke();
+            InteractiveCards[_selectedIndex].PrimaryAction?.Invoke();
         }
     }
 
@@ -297,34 +296,14 @@ public sealed class PocketPhoneMenu : IClickableMenu
     public void TriggerGamepadSecondaryAction()
     {
         if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
-            _selectedIndex >= 0 && _selectedIndex < _cards.Count)
+            _selectedIndex >= 0 && _selectedIndex < InteractiveCards.Count)
         {
-            _cards[_selectedIndex].SecondaryAction?.Invoke();
+            InteractiveCards[_selectedIndex].SecondaryAction?.Invoke();
         }
-    }
-
-    private static bool IsGamepadButtonPressed(Buttons button)
-    {
-        if (!Game1.options.gamepadControls)
-            return false;
-        var pad = Game1.input.GetGamePadState();
-        return pad.IsConnected && pad.IsButtonDown(button);
     }
 
     public override void receiveLeftClick(int x, int y, bool playSound = true)
     {
-        // 星露谷在手柄模式下会把 A 键转成 receiveLeftClick(当前虚拟光标坐标)：
-        // 只要本次触发来自手柄 A，就直接展开/触发当前焦点卡片，绝不受残留虚拟光标位置干扰，也绝不会误关面板！
-        if (IsGamepadButtonPressed(Buttons.A))
-        {
-            if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
-                _selectedIndex >= 0 && _selectedIndex < _cards.Count)
-            {
-                _cards[_selectedIndex].PrimaryAction?.Invoke();
-            }
-            return;
-        }
-
         if (_closeBtnRect.Contains(x, y) || (!_homeBtnRect.IsEmpty && _homeBtnRect.Contains(x, y)))
         {
             Game1.playSound("bigDeSelect");
@@ -343,10 +322,12 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
         if (_viewportRect.Contains(x, y))
         {
-            for (int i = 0; i < _cards.Count; i++)
+            var (cx, cy) = PhoneLayoutCache.ScreenToContent(x, y, ContentOriginX, ContentOriginY);
+            for (int i = 0; i < InteractiveCards.Count; i++)
             {
-                var card = _cards[i];
-                if (!card.SecondaryBounds.IsEmpty && card.SecondaryBounds.Contains(x, y))
+                var card = InteractiveCards[i];
+                if (card.Layout.ActionButtonBounds.HasValue &&
+                    PhoneLayoutCache.ContainsPoint(card.Layout.ActionButtonBounds.Value, cx, cy))
                 {
                     _selectedIndex = i;
                     if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64))
@@ -354,7 +335,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
                     return;
                 }
 
-                if (card.Bounds.Contains(x, y))
+                if (PhoneLayoutCache.ContainsPoint(card.Layout.CardBounds, cx, cy))
                 {
                     _selectedIndex = i;
                     if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64))
@@ -373,17 +354,6 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
     public override void receiveRightClick(int x, int y, bool playSound = true)
     {
-        // 星露谷在手柄模式下会把 X 键转成 receiveRightClick：按 X 应触发当前卡片的次操作（追踪任务 / 关注 NPC）
-        if (IsGamepadButtonPressed(Buttons.X))
-        {
-            if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
-                _selectedIndex >= 0 && _selectedIndex < _cards.Count)
-            {
-                _cards[_selectedIndex].SecondaryAction?.Invoke();
-            }
-            return;
-        }
-
         Game1.playSound("bigDeSelect");
         this.exitThisMenuNoSound();
     }
@@ -410,9 +380,10 @@ public sealed class PocketPhoneMenu : IClickableMenu
         if (!_viewportRect.Contains(x, y))
             return;
 
-        for (int i = 0; i < _cards.Count; i++)
+        var (cx, cy) = PhoneLayoutCache.ScreenToContent(x, y, ContentOriginX, ContentOriginY);
+        for (int i = 0; i < InteractiveCards.Count; i++)
         {
-            if (_cards[i].Bounds.Contains(x, y))
+            if (PhoneLayoutCache.ContainsPoint(InteractiveCards[i].Layout.CardBounds, cx, cy))
             {
                 _selectedIndex = i;
                 break;
@@ -422,7 +393,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
     public override void applyMovementKey(int direction)
     {
-        // 交由 receiveGamePadButton / receiveKeyPress 经 InputNavigationGuard 统一处理，防止重复触发
+        // 手柄导航由 ModEntry.OnButtonPressed 统一拦截并 Suppress，键盘导航由 receiveKeyPress 处理
     }
 
     public override void receiveScrollWheelAction(int direction)
@@ -436,54 +407,15 @@ public sealed class PocketPhoneMenu : IClickableMenu
         int oldOffset = _scrollOffset;
         _scrollOffset = Math.Clamp(_scrollOffset + delta, 0, _maxScroll);
         int appliedDelta = _scrollOffset - oldOffset;
-        if (appliedDelta == 0 || _cards.Count == 0)
+        if (appliedDelta == 0 || InteractiveCards.Count == 0)
             return;
 
         // 手柄右摇杆滑离原焦点时，自动将高亮焦点同步到当前视口内的卡片，避免后续动左摇杆或按 A/X 时跳回旧位置
-        if (syncSelectionIfOffscreen && !IsCardVisible(_selectedIndex, appliedDelta))
+        if (syncSelectionIfOffscreen && !IsCardVisible(_selectedIndex))
         {
-            int visibleIdx = FindNearestVisibleCardIndex(preferTop: appliedDelta > 0, appliedDelta);
+            int visibleIdx = FindNearestVisibleCardIndex(preferTop: appliedDelta > 0);
             if (visibleIdx >= 0)
                 _selectedIndex = visibleIdx;
-        }
-    }
-
-    public override void receiveGamePadButton(Buttons b)
-    {
-        switch (b)
-        {
-            case Buttons.LeftShoulder:
-                SwitchTab((PhoneTab)(((int)_activeTab + 3) % 4));
-                break;
-            case Buttons.RightShoulder:
-                SwitchTab((PhoneTab)(((int)_activeTab + 1) % 4));
-                break;
-            case Buttons.DPadUp:
-            case Buttons.LeftThumbstickUp:
-                if (_inputGuard.TryAcquireNavigation(Game1.ticks, Environment.TickCount64))
-                    MoveSelection(-1);
-                break;
-            case Buttons.DPadDown:
-            case Buttons.LeftThumbstickDown:
-                if (_inputGuard.TryAcquireNavigation(Game1.ticks, Environment.TickCount64))
-                    MoveSelection(1);
-                break;
-            case Buttons.A:
-                if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
-                    _selectedIndex >= 0 && _selectedIndex < _cards.Count)
-                    _cards[_selectedIndex].PrimaryAction?.Invoke();
-                break;
-            case Buttons.X:
-                if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
-                    _selectedIndex >= 0 && _selectedIndex < _cards.Count)
-                    _cards[_selectedIndex].SecondaryAction?.Invoke();
-                break;
-            case Buttons.B:
-            case Buttons.Start:
-            case Buttons.Back:
-                Game1.playSound("bigDeSelect");
-                this.exitThisMenuNoSound();
-                break;
         }
     }
 
@@ -495,6 +427,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 _reloadTheme();
                 RefreshLiveState();
                 RecalculateLayout();
+                _layoutCache.MarkDirty();
                 ShowToast("已热重载主题与攻略库");
                 Game1.playSound("coin");
                 break;
@@ -523,21 +456,21 @@ public sealed class PocketPhoneMenu : IClickableMenu
             case Keys.Enter:
             case Keys.Space:
                 if (_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64) &&
-                    _selectedIndex >= 0 && _selectedIndex < _cards.Count)
-                    _cards[_selectedIndex].PrimaryAction?.Invoke();
+                    _selectedIndex >= 0 && _selectedIndex < InteractiveCards.Count)
+                    InteractiveCards[_selectedIndex].PrimaryAction?.Invoke();
                 break;
         }
     }
 
     private void MoveSelection(int delta)
     {
-        if (_cards.Count == 0)
+        if (InteractiveCards.Count == 0)
             return;
 
         // 若当前选中项不在可视区域内（如右摇杆/鼠标滚轮大幅滑动后），就近落到当前视口内的可见卡片，不瞬间弹回旧位置
-        if (!IsCardVisible(_selectedIndex, 0))
+        if (!IsCardVisible(_selectedIndex))
         {
-            int visibleIdx = FindNearestVisibleCardIndex(preferTop: delta > 0, 0);
+            int visibleIdx = FindNearestVisibleCardIndex(preferTop: delta > 0);
             if (visibleIdx >= 0)
             {
                 _selectedIndex = visibleIdx;
@@ -547,73 +480,24 @@ public sealed class PocketPhoneMenu : IClickableMenu
             }
         }
 
-        _selectedIndex = Math.Clamp(_selectedIndex + delta, 0, _cards.Count - 1);
+        _selectedIndex = Math.Clamp(_selectedIndex + delta, 0, InteractiveCards.Count - 1);
         Game1.playSound("shiny4");
         EnsureSelectedCardInView();
     }
 
     private void EnsureSelectedCardInView()
     {
-        if (_selectedIndex < 0 || _selectedIndex >= _cards.Count)
-            return;
-
-        var selectedBounds = _cards[_selectedIndex].Bounds;
-        if (selectedBounds.Top < _viewportRect.Top)
-            _scrollOffset = Math.Max(0, _scrollOffset - (_viewportRect.Top - selectedBounds.Top + 12));
-        else if (selectedBounds.Bottom > _viewportRect.Bottom)
-            _scrollOffset = Math.Min(_maxScroll, _scrollOffset + (selectedBounds.Bottom - _viewportRect.Bottom + 12));
+        if (_selectedIndex >= 0 && _selectedIndex < InteractiveCards.Count)
+            _scrollOffset = PhoneLayoutCache.ComputeScrollToEnsureVisible(
+                InteractiveCards[_selectedIndex].Layout.CardBounds, _scrollOffset, _maxScroll, _viewportRect.Top, _viewportRect.Bottom);
     }
 
-    private bool IsCardVisible(int index, int scrollDelta)
-    {
-        if (index < 0 || index >= _cards.Count)
-            return false;
+    private bool IsCardVisible(int index)
+        => index >= 0 && index < InteractiveCards.Count &&
+           PhoneLayoutCache.IsCardVisibleInViewport(InteractiveCards[index].Layout.CardBounds, ContentOriginY, _viewportRect.Top, _viewportRect.Bottom);
 
-        var b = _cards[index].Bounds;
-        int top = b.Top - scrollDelta;
-        int bottom = b.Bottom - scrollDelta;
-        return bottom > _viewportRect.Top + 8 && top < _viewportRect.Bottom - 8;
-    }
-
-    private int FindNearestVisibleCardIndex(bool preferTop, int scrollDelta)
-    {
-        if (_cards.Count == 0)
-            return -1;
-
-        int fallback = -1;
-        if (preferTop)
-        {
-            for (int i = 0; i < _cards.Count; i++)
-            {
-                var b = _cards[i].Bounds;
-                int top = b.Top - scrollDelta;
-                int bottom = b.Bottom - scrollDelta;
-                if (bottom <= _viewportRect.Top + 8 || top >= _viewportRect.Bottom - 8)
-                    continue;
-                if (top >= _viewportRect.Top - 8)
-                    return i;
-                if (fallback < 0)
-                    fallback = i;
-            }
-        }
-        else
-        {
-            for (int i = _cards.Count - 1; i >= 0; i--)
-            {
-                var b = _cards[i].Bounds;
-                int top = b.Top - scrollDelta;
-                int bottom = b.Bottom - scrollDelta;
-                if (bottom <= _viewportRect.Top + 8 || top >= _viewportRect.Bottom - 8)
-                    continue;
-                if (bottom <= _viewportRect.Bottom + 8)
-                    return i;
-                if (fallback < 0)
-                    fallback = i;
-            }
-        }
-
-        return fallback;
-    }
+    private int FindNearestVisibleCardIndex(bool preferTop)
+        => PhoneLayoutCache.FindNearestVisibleInteractiveIndex(InteractiveCards, ContentOriginY, _viewportRect.Top, _viewportRect.Bottom, preferTop);
 
     private void TriggerAiAdvisor(AiPromptPreset preset, bool forceRefresh = false)
     {
@@ -676,6 +560,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
     public override void draw(SpriteBatch b)
     {
         var font = Game1.smallFont;
+        EnsureLayoutUpToDate(font);
+
         var m = _theme.Metrics;
         var outer = new Rectangle(this.xPositionOnScreen, this.yPositionOnScreen, this.width, this.height);
         var tabIcons = new[] { PocketTabIcon.Today, PocketTabIcon.Quests, PocketTabIcon.Npcs, PocketTabIcon.Advisor };
@@ -787,18 +673,8 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 drawnTabScale);
         }
 
-        // 5. 清爽滚动内容区
-        _cards.Clear();
-        int totalHeight = DrawActiveTabContentWithScissor(b, font);
-        if (Math.Abs(totalHeight - _lastContentHeight) > 6)
-        {
-            _lastContentHeight = totalHeight;
-            RecalculateLayout(totalHeight);
-        }
-        _maxScroll = Math.Max(0, totalHeight - (_viewportRect.Height - 10));
-        _scrollOffset = Math.Clamp(_scrollOffset, 0, _maxScroll);
-        if (_cards.Count > 0)
-            _selectedIndex = Math.Clamp(_selectedIndex, 0, _cards.Count - 1);
+        // 5. 清爽滚动内容区（直接使用已缓存的内容坐标布局，并对视口外卡片做剔除）
+        DrawActiveTabContentWithScissor(b, font);
 
         b.End();
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
@@ -815,7 +691,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
             else
             {
                 int trackH = _viewportRect.Height - 16;
-                int thumbH = Math.Max(28, trackH * _viewportRect.Height / Math.Max(1, totalHeight));
+                int thumbH = Math.Max(28, trackH * _viewportRect.Height / Math.Max(1, _layoutCache.TotalHeight));
                 int thumbY = _viewportRect.Y + 8 + (int)((trackH - thumbH) * ratio);
                 b.Draw(Game1.staminaRect, new Rectangle(_viewportRect.Right - 8, _viewportRect.Y + 8, 5, trackH), _theme.CardDivider * 0.65f);
                 b.Draw(Game1.staminaRect, new Rectangle(_viewportRect.Right - 8, thumbY, 5, thumbH), _theme.TextMuted * 0.8f);
@@ -826,40 +702,151 @@ public sealed class PocketPhoneMenu : IClickableMenu
             this.drawMouse(b);
     }
 
-    private int DrawActiveTabContentWithScissor(SpriteBatch b, SpriteFont font)
+    private string? BuildAdvisorSignature()
+    {
+        if (_activeTab != PhoneTab.Advisor)
+            return null;
+
+        _aiCache.EnsureDay(_dayCtx);
+        var (isLoading, loadingPreset) = _aiCache.GetLoadingState();
+        var activeAdvice = _aiCache.GetLastViewed();
+        var activePreset = _aiCache.GetLastViewedPreset();
+        string notice;
+        lock (_aiLock)
+            notice = _aiTransientNotice;
+
+        return $"{isLoading}|{(int?)loadingPreset}|{(int?)activePreset}|{activeAdvice?.GeneratedTimeOfDay}|{activeAdvice?.Text.Length}|{notice}";
+    }
+
+    private void EnsureLayoutUpToDate(SpriteFont font)
+    {
+        bool gamepad = Game1.options.gamepadControls;
+        string? advisorSig = BuildAdvisorSignature();
+        int contentW = ComputeContentWidth();
+        if (!_layoutCache.NeedsRebuild(contentW, gamepad, advisorSig))
+            return;
+
+        RebuildActiveTabCache(font, contentW, gamepad, advisorSig);
+
+        // 先按最新内容高度定好外框，杜绝绘制中途改高度导致的单帧抖动
+        int totalHeight = _layoutCache.TotalHeight;
+        if (Math.Abs(totalHeight - _lastContentHeight) > 6)
+        {
+            _lastContentHeight = totalHeight;
+            RecalculateLayout(totalHeight);
+        }
+
+        _maxScroll = Math.Max(0, totalHeight - (_viewportRect.Height - 10));
+        _scrollOffset = Math.Clamp(_scrollOffset, 0, _maxScroll);
+
+        // 若滚动条显隐或外框变化改变了内容可用宽度，按最终宽度精准重排一次
+        int finalContentW = ComputeContentWidth();
+        if (finalContentW != contentW)
+        {
+            RebuildActiveTabCache(font, finalContentW, gamepad, advisorSig);
+            totalHeight = _layoutCache.TotalHeight;
+            _maxScroll = Math.Max(0, totalHeight - (_viewportRect.Height - 10));
+            _scrollOffset = Math.Clamp(_scrollOffset, 0, _maxScroll);
+        }
+
+        _selectedIndex = InteractiveCards.Count > 0
+            ? Math.Clamp(_selectedIndex, 0, InteractiveCards.Count - 1)
+            : 0;
+    }
+
+    private void RebuildActiveTabCache(SpriteFont font, int contentW, bool gamepadMode, string? advisorSig)
+    {
+        var cards = new List<CachedCardItem>();
+        CachedSummaryBanner? summaryBanner = null;
+        CachedEmptyNotice? emptyNotice = null;
+
+        int endY = _activeTab switch
+        {
+            PhoneTab.Today => BuildTodayTabCache(font, contentW, cards, out summaryBanner),
+            PhoneTab.Quests => BuildQuestsTabCache(font, contentW, gamepadMode, cards, out emptyNotice),
+            PhoneTab.Npcs => BuildNpcsTabCache(font, contentW, gamepadMode, cards),
+            PhoneTab.Advisor => BuildAdvisorTabCache(font, contentW, cards),
+            _ => 0
+        };
+
+        _layoutCache.Commit(contentW, gamepadMode, advisorSig, endY + 12, summaryBanner, emptyNotice, cards);
+    }
+
+    private void DrawActiveTabContentWithScissor(SpriteBatch b, SpriteFont font)
     {
         Rectangle prevScissor = b.GraphicsDevice.ScissorRectangle;
         var innerClip = new Rectangle(_viewportRect.X, _viewportRect.Y + 2, _viewportRect.Width - 6, _viewportRect.Height - 4);
         var clipRect = Rectangle.Intersect(innerClip, b.GraphicsDevice.Viewport.Bounds);
         if (clipRect.Width <= 0 || clipRect.Height <= 0)
-            return 0;
+            return;
 
         b.End();
         b.GraphicsDevice.ScissorRectangle = clipRect;
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, ScissorRasterizer);
 
-        int sidePad = 10;
-        int scrollbarGutter = _maxScroll > 0 ? (_theme.IsNativeWoodStyle ? 22 : 8) : 0;
-        int startX = _viewportRect.X + sidePad;
-        int contentW = _viewportRect.Width - sidePad * 2 - scrollbarGutter;
-        int curY = _viewportRect.Y + 10 - _scrollOffset;
-        int originY = curY;
+        int originX = ContentOriginX;
+        int originY = ContentOriginY;
 
-        curY = _activeTab switch
+        if (_layoutCache.SummaryBanner is { } banner &&
+            PhoneLayoutCache.IsRangeVisible(banner.Bounds.Y, banner.Bounds.Bottom, originY, _viewportRect.Top, _viewportRect.Bottom))
         {
-            PhoneTab.Today => DrawTodayTab(b, font, startX, curY, contentW),
-            PhoneTab.Quests => DrawQuestsTab(b, font, startX, curY, contentW),
-            PhoneTab.Npcs => DrawNpcsTab(b, font, startX, curY, contentW),
-            PhoneTab.Advisor => DrawAdvisorTab(b, font, startX, curY, contentW),
-            _ => curY
-        };
+            RenderSummaryBanner(b, font, banner, originX, originY);
+        }
+
+        if (_layoutCache.EmptyNotice is { } empty)
+        {
+            int cur = originY + empty.StartY;
+            foreach (string line in empty.Lines)
+            {
+                TextWrapHelper.DrawScaledText(b, font, line, new Vector2(originX + 6, cur), _theme.TextMuted, empty.Scale);
+                cur += empty.LineHeight;
+            }
+        }
+
+        int interactiveIdx = 0;
+        foreach (var card in _layoutCache.AllCards)
+        {
+            bool selected = card.IsInteractive && interactiveIdx == _selectedIndex;
+            if (card.IsInteractive)
+                interactiveIdx++;
+
+            var bounds = card.Layout.CardBounds;
+            if (!PhoneLayoutCache.IsRangeVisible(bounds.Y, bounds.Bottom, originY, _viewportRect.Top, _viewportRect.Bottom))
+                continue;
+
+            RenderCard(b, font, card, originX, originY, selected);
+        }
 
         b.End();
         b.GraphicsDevice.ScissorRectangle = prevScissor;
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
-
-        return curY - originY + 12;
     }
+
+    private void RenderSummaryBanner(SpriteBatch b, SpriteFont font, CachedSummaryBanner banner, int originX, int originY)
+    {
+        var sumRect = OffsetRect(banner.Bounds, originX, originY);
+        if (!_theme.IsNativeWoodStyle)
+            TextWrapHelper.DrawSoftCard(b, sumRect, _theme.TabBarBg, _theme.CardDivider, 1);
+
+        b.End();
+        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, ScissorRasterizer);
+        if (_theme.IsNativeWoodStyle)
+            TextWrapHelper.DrawNativeSlotCard(b, sumRect, _theme.CardBg, _theme.CardBorder, selected: false);
+        int drawnWeatherW = TextWrapHelper.DrawWeatherIcon(b, sumRect.X + banner.PadX, sumRect.Center.Y, _dayCtx);
+        b.End();
+        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, ScissorRasterizer);
+
+        int sumY = sumRect.Y + banner.PadY;
+        int sumTextX = sumRect.X + banner.PadX + drawnWeatherW + 8;
+        foreach (string line in banner.Lines)
+        {
+            TextWrapHelper.DrawScaledText(b, font, line, new Vector2(sumTextX, sumY), _theme.TextTitle, banner.Scale);
+            sumY += banner.LineHeight;
+        }
+    }
+
+    private static Rectangle OffsetRect(LayoutRect r, int originX, int originY)
+        => new(originX + r.X, originY + r.Y, r.Width, r.Height);
 
     private Color GetTabAccentColor(PhoneTab tab) => tab switch
     {
@@ -885,16 +872,17 @@ public sealed class PocketPhoneMenu : IClickableMenu
     private void RenderCard(
         SpriteBatch b,
         SpriteFont font,
-        CardLayoutResult layout,
-        bool selected,
-        bool isAlert,
-        string? actionBtnLabel,
-        bool actionBtnActive,
-        Color? activeBtnColor = null,
-        Color? cardAccentColor = null)
+        CachedCardItem card,
+        int originX,
+        int originY,
+        bool selected)
     {
-        var rect = TextWrapHelper.ToXnaRect(layout.CardBounds);
-        Color accent = isAlert ? _theme.AccentAlert : (cardAccentColor ?? _theme.TextTitle);
+        var layout = card.Layout;
+        bool isAlert = card.IsAlert;
+        var rect = OffsetRect(layout.CardBounds, originX, originY);
+        Color accent = isAlert
+            ? _theme.AccentAlert
+            : (!string.IsNullOrEmpty(card.CardAccentColorRole) ? ResolveRoleColor(card.CardAccentColorRole) : _theme.TextTitle);
         Color bg = selected ? _theme.CardSelectedBg : _theme.CardBg;
         Color border = selected ? _theme.SelectedBorder : (isAlert ? _theme.AccentAlert * 0.75f : _theme.CardBorder);
         if (_theme.IsNativeWoodStyle)
@@ -920,7 +908,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
         Color titleColor = _theme.IsNativeWoodStyle
             ? (isAlert ? _theme.AccentAlert : _theme.TextTitle)
             : ResolveRoleColor("title", isAlert, accent);
-        TextWrapHelper.DrawLaidOutBlock(b, font, layout.TitleBlock, titleColor);
+        TextWrapHelper.DrawLaidOutBlock(b, font, layout.TitleBlock, titleColor, originX, originY);
 
         bool needsPointSprites = (layout.HeartRowBounds.HasValue && layout.FriendshipHearts.HasValue)
             || (layout.PortraitBounds.HasValue && !string.IsNullOrWhiteSpace(layout.PortraitNpcInternalName))
@@ -932,46 +920,50 @@ public sealed class PocketPhoneMenu : IClickableMenu
             b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, ScissorRasterizer);
 
             if (layout.PortraitBounds.HasValue && !string.IsNullOrWhiteSpace(layout.PortraitNpcInternalName))
-                TextWrapHelper.DrawNpcPortrait(b, TextWrapHelper.ToXnaRect(layout.PortraitBounds.Value), layout.PortraitNpcInternalName);
+                TextWrapHelper.DrawNpcPortrait(b, OffsetRect(layout.PortraitBounds.Value, originX, originY), layout.PortraitNpcInternalName);
 
             if (layout.HeartRowBounds.HasValue && layout.FriendshipHearts.HasValue)
-                TextWrapHelper.DrawFriendshipHearts(b, TextWrapHelper.ToXnaRect(layout.HeartRowBounds.Value), layout.FriendshipHearts.Value);
+                TextWrapHelper.DrawFriendshipHearts(b, OffsetRect(layout.HeartRowBounds.Value, originX, originY), layout.FriendshipHearts.Value);
 
             foreach (var slot in layout.ItemSlots)
-                TextWrapHelper.DrawInventoryItemSlot(b, TextWrapHelper.ToXnaRect(slot.Bounds), slot.ItemId, slot.Quality);
+                TextWrapHelper.DrawInventoryItemSlot(b, OffsetRect(slot.Bounds, originX, originY), slot.ItemId, slot.Quality);
 
             b.End();
             b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, ScissorRasterizer);
         }
 
-        if (layout.ActionButtonBounds.HasValue && !string.IsNullOrWhiteSpace(actionBtnLabel))
+        if (layout.ActionButtonBounds.HasValue && !string.IsNullOrWhiteSpace(card.ActionButtonLabel))
         {
-            var btnRect = TextWrapHelper.ToXnaRect(layout.ActionButtonBounds.Value);
-            Color btnFill = actionBtnActive ? (activeBtnColor ?? _theme.AccentGreen) : _theme.TabBarBg;
-            Color btnBorder = actionBtnActive ? btnFill : _theme.TabBorder;
+            var btnRect = OffsetRect(layout.ActionButtonBounds.Value, originX, originY);
+            Color activeBtnColor = !string.IsNullOrEmpty(card.ActiveButtonColorRole)
+                ? ResolveRoleColor(card.ActiveButtonColorRole)
+                : _theme.AccentGreen;
+            Color btnFill = card.ActionButtonActive ? activeBtnColor : _theme.TabBarBg;
+            Color btnBorder = card.ActionButtonActive ? btnFill : _theme.TabBorder;
             TextWrapHelper.DrawSoftCard(b, btnRect, btnFill, btnBorder, 1);
 
-            var sz = TextWrapHelper.MeasureGameFont(font, actionBtnLabel, _theme.Metrics.CaptionScale);
+            var sz = TextWrapHelper.MeasureGameFont(font, card.ActionButtonLabel, _theme.Metrics.CaptionScale);
             TextWrapHelper.DrawScaledText(
                 b,
                 font,
-                actionBtnLabel,
+                card.ActionButtonLabel,
                 new Vector2(btnRect.Center.X - sz.Width / 2f, btnRect.Center.Y - sz.Height / 2f),
-                actionBtnActive ? Color.White : _theme.TextPrimary,
+                card.ActionButtonActive ? Color.White : _theme.TextPrimary,
                 _theme.Metrics.CaptionScale);
         }
 
         foreach (var body in layout.BodyBlocks)
-            TextWrapHelper.DrawLaidOutBlock(b, font, body, ResolveRoleColor(body.ColorRole));
+            TextWrapHelper.DrawLaidOutBlock(b, font, body, ResolveRoleColor(body.ColorRole), originX, originY);
 
         if (layout.FooterBlock is not null)
-            TextWrapHelper.DrawLaidOutBlock(b, font, layout.FooterBlock, _theme.TextMuted);
+            TextWrapHelper.DrawLaidOutBlock(b, font, layout.FooterBlock, _theme.TextMuted, originX, originY);
     }
 
-    private int DrawTodayTab(SpriteBatch b, SpriteFont font, int x, int y, int w)
+    private int BuildTodayTabCache(SpriteFont font, int w, List<CachedCardItem> cards, out CachedSummaryBanner? summaryBanner)
     {
         var m = _theme.Metrics;
         TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
+        int y = 0;
 
         // 顶部一行清爽概览条（带星露谷原版像素天气图标；宽屏居中手账额外展示体力、背包空位与今日特摊）
         var summaryParts = new List<string>
@@ -990,55 +982,12 @@ public sealed class PocketPhoneMenu : IClickableMenu
             summaryParts.Add("书商来访");
         summaryParts.Add($"剩{_dayCtx.DaysLeftInSeason}天");
         string summary = string.Join(" | ", summaryParts);
-        int sumPadX = m.CardPaddingX;
-        int sumPadY = 10;
-        int weatherIconReserve = 30;
-        var sumLines = CardLayoutEngine.WrapText(summary, m.BodyScale, w - sumPadX * 2 - weatherIconReserve, Measure);
-        int sumLineH = CardLayoutEngine.ComputeLineHeight(m.BodyScale, 4, Measure);
-        int sumGlyphH = (int)Math.Ceiling(Measure("中Ag", m.BodyScale).Height);
-        int sumTextH = sumLines.Count <= 1 ? sumGlyphH : (sumLines.Count - 1) * sumLineH + sumGlyphH;
-        int sumBoxH = sumTextH + sumPadY * 2;
-        var sumRect = new Rectangle(x, y, w, sumBoxH);
-        if (_theme.IsNativeWoodStyle)
-        {
-            b.End();
-            b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, ScissorRasterizer);
-            TextWrapHelper.DrawNativeSlotCard(b, sumRect, _theme.CardBg, _theme.CardBorder, selected: false);
-            int drawnWeatherW = TextWrapHelper.DrawWeatherIcon(b, x + sumPadX, sumRect.Center.Y, _dayCtx);
-            b.End();
-            b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, ScissorRasterizer);
-
-            int sumY = y + sumPadY;
-            int sumTextX = x + sumPadX + drawnWeatherW + 8;
-            foreach (string line in sumLines)
-            {
-                TextWrapHelper.DrawScaledText(b, font, line, new Vector2(sumTextX, sumY), _theme.TextTitle, m.BodyScale);
-                sumY += sumLineH;
-            }
-        }
-        else
-        {
-            TextWrapHelper.DrawSoftCard(b, sumRect, _theme.TabBarBg, _theme.CardDivider, 1);
-            b.End();
-            b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, ScissorRasterizer);
-            int drawnWeatherW = TextWrapHelper.DrawWeatherIcon(b, x + sumPadX, sumRect.Center.Y, _dayCtx);
-            b.End();
-            b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, ScissorRasterizer);
-
-            int sumY = y + sumPadY;
-            int sumTextX = x + sumPadX + drawnWeatherW + 8;
-            foreach (string line in sumLines)
-            {
-                TextWrapHelper.DrawScaledText(b, font, line, new Vector2(sumTextX, sumY), _theme.TextTitle, m.BodyScale);
-                sumY += sumLineH;
-            }
-        }
-        y += sumBoxH + m.CardGap;
+        summaryBanner = PhoneLayoutCache.BuildSummaryBanner(summary, w, m.BodyScale, m.CardPaddingX, 10, 30, Measure);
+        y += summaryBanner.Bounds.Height + m.CardGap;
 
         foreach (var tip in _tips)
         {
             int level = GetRevealLevel($"tip:{tip.Id}");
-            bool selected = _cards.Count == _selectedIndex;
 
             var blocks = new List<TextBlockSpec>
             {
@@ -1056,17 +1005,18 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 BodyBlocks = blocks
             };
 
-            var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
-            Color tipAccent = tip.IsSpecialAlert
-                ? _theme.AccentAlert
-                : (tip.Tag.Contains("倾向") ? _theme.AccentBlue : _theme.AccentGreen);
-            RenderCard(b, font, layout, selected, tip.IsSpecialAlert, null, false, null, tipAccent);
+            var layout = CardLayoutEngine.LayoutCard(spec, 0, y, w, m, Measure);
+            string tipAccentRole = tip.IsSpecialAlert
+                ? "alert"
+                : (tip.Tag.Contains("倾向") ? "blue" : "green");
 
             string tipId = tip.Id;
-            _cards.Add(new InteractiveCard
+            cards.Add(new CachedCardItem
             {
                 Id = tipId,
-                Bounds = TextWrapHelper.ToXnaRect(layout.CardBounds),
+                Layout = layout,
+                IsAlert = tip.IsSpecialAlert,
+                CardAccentColorRole = tipAccentRole,
                 PrimaryAction = () => CycleRevealLevel($"tip:{tipId}", 3)
             });
 
@@ -1076,10 +1026,12 @@ public sealed class PocketPhoneMenu : IClickableMenu
         return y;
     }
 
-    private int DrawQuestsTab(SpriteBatch b, SpriteFont font, int x, int y, int w)
+    private int BuildQuestsTabCache(SpriteFont font, int w, bool gamepadMode, List<CachedCardItem> cards, out CachedEmptyNotice? emptyNotice)
     {
         var m = _theme.Metrics;
         TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
+        emptyNotice = null;
+        int y = 0;
 
         // 社区中心仓库可交材料卡片（按「房间 · 收集包」分组；开启远程提取后可按单个收集包精准提取）
         if (_dayCtx.ReadyBundleItems.Count > 0)
@@ -1087,7 +1039,6 @@ public sealed class PocketPhoneMenu : IClickableMenu
             var readyItems = _dayCtx.ReadyBundleItems;
             var bundleGroups = BundleExtractPlanner.GroupByBundle(readyItems);
             int bundleLevel = Math.Min(GetRevealLevel("cc:ready-bundles"), 2);
-            bool bundleSelected = _cards.Count == _selectedIndex;
             var bundleBlocks = new List<TextBlockSpec>();
 
             if (bundleLevel >= 2)
@@ -1143,12 +1094,12 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 ItemIcons = readyItems.Take(maxIcons).Select(bi => new ItemIconSpec(bi.ItemId, bi.MinQuality, bi.StillNeedCount)).ToList(),
                 BodyBlocks = bundleBlocks
             };
-            var bundleLayout = CardLayoutEngine.LayoutCard(bundleSpec, x, y, w, m, Measure);
-            RenderCard(b, font, bundleLayout, bundleSelected, false, null, false, null, _theme.AccentGreen);
-            _cards.Add(new InteractiveCard
+            var bundleLayout = CardLayoutEngine.LayoutCard(bundleSpec, 0, y, w, m, Measure);
+            cards.Add(new CachedCardItem
             {
                 Id = "cc-ready-bundles",
-                Bounds = TextWrapHelper.ToXnaRect(bundleLayout.CardBounds),
+                Layout = bundleLayout,
+                CardAccentColorRole = "green",
                 PrimaryAction = () => CycleRevealLevel("cc:ready-bundles", 2)
             });
 
@@ -1157,10 +1108,9 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
             if (showExtractBars)
             {
-                string prefix = Game1.options.gamepadControls ? "[A] " : "> ";
+                string prefix = gamepadMode ? "[A] " : "> ";
                 foreach (var grp in bundleGroups)
                 {
-                    bool grpSelected = _cards.Count == _selectedIndex;
                     string roomPrefix = string.IsNullOrWhiteSpace(grp.AreaName) ? "" : $"{grp.AreaName}·";
                     string itemNames = string.Join("、", grp.Items.Take(3).Select(bi => bi.DisplayName));
                     if (grp.Items.Count > 3)
@@ -1170,15 +1120,15 @@ public sealed class PocketPhoneMenu : IClickableMenu
                     {
                         Title = $"{prefix}提取「{roomPrefix}{grp.BundleName}」({grp.Items.Count}项：{itemNames})"
                     };
-                    var grpExtractLayout = CardLayoutEngine.LayoutCard(grpExtractSpec, x, y, w, m, Measure);
-                    RenderCard(b, font, grpExtractLayout, grpSelected, false, null, false, null, _theme.AccentGreen);
+                    var grpExtractLayout = CardLayoutEngine.LayoutCard(grpExtractSpec, 0, y, w, m, Measure);
 
                     var capturedGroupItems = grp.Items.ToList();
                     string capturedBundleName = grp.BundleName;
-                    _cards.Add(new InteractiveCard
+                    cards.Add(new CachedCardItem
                     {
                         Id = $"cc-extract:{grp.AreaName}:{grp.BundleName}",
-                        Bounds = TextWrapHelper.ToXnaRect(grpExtractLayout.CardBounds),
+                        Layout = grpExtractLayout,
+                        CardAccentColorRole = "green",
                         PrimaryAction = () =>
                         {
                             RemoteGiftExtractor.TryExtractBundleItems(capturedGroupItems, (ok, msg) =>
@@ -1195,19 +1145,18 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
                 if (bundleGroups.Count > 1)
                 {
-                    bool allSelected = _cards.Count == _selectedIndex;
                     var allExtractSpec = new CardSpec
                     {
                         Title = $"{prefix}全部一次提取 ({readyItems.Count}项)"
                     };
-                    var allExtractLayout = CardLayoutEngine.LayoutCard(allExtractSpec, x, y, w, m, Measure);
-                    RenderCard(b, font, allExtractLayout, allSelected, false, null, false, null, _theme.AccentBlue);
+                    var allExtractLayout = CardLayoutEngine.LayoutCard(allExtractSpec, 0, y, w, m, Measure);
 
                     var capturedAll = readyItems.ToList();
-                    _cards.Add(new InteractiveCard
+                    cards.Add(new CachedCardItem
                     {
                         Id = "cc-extract-all",
-                        Bounds = TextWrapHelper.ToXnaRect(allExtractLayout.CardBounds),
+                        Layout = allExtractLayout,
+                        CardAccentColorRole = "blue",
                         PrimaryAction = () =>
                         {
                             RemoteGiftExtractor.TryExtractBundleItems(capturedAll, (ok, msg) =>
@@ -1233,7 +1182,6 @@ public sealed class PocketPhoneMenu : IClickableMenu
         {
             var museumItems = _dayCtx.ReadyMuseumItems;
             int museumLevel = Math.Min(GetRevealLevel("museum:ready-donations"), 2);
-            bool museumSelected = _cards.Count == _selectedIndex;
             var museumBlocks = new List<TextBlockSpec>();
 
             if (museumLevel >= 2)
@@ -1267,32 +1215,31 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 ItemIcons = museumItems.Take(maxMuseumIcons).Select(mi => new ItemIconSpec(mi.ItemId, 0, 1)).ToList(),
                 BodyBlocks = museumBlocks
             };
-            var museumLayout = CardLayoutEngine.LayoutCard(museumSpec, x, y, w, m, Measure);
-            RenderCard(b, font, museumLayout, museumSelected, false, null, false, null, _theme.AccentBlue);
-            _cards.Add(new InteractiveCard
+            var museumLayout = CardLayoutEngine.LayoutCard(museumSpec, 0, y, w, m, Measure);
+            cards.Add(new CachedCardItem
             {
                 Id = "museum-ready-donations",
-                Bounds = TextWrapHelper.ToXnaRect(museumLayout.CardBounds),
+                Layout = museumLayout,
+                CardAccentColorRole = "blue",
                 PrimaryAction = () => CycleRevealLevel("museum:ready-donations", 2)
             });
             y += museumLayout.CardBounds.Height + (_config.EnableRemoteGiftExtract ? 4 : m.CardGap);
 
             if (_config.EnableRemoteGiftExtract)
             {
-                bool extractSelected = _cards.Count == _selectedIndex;
-                string prefix = Game1.options.gamepadControls ? "[A] " : "> ";
+                string prefix = gamepadMode ? "[A] " : "> ";
                 var extractSpec = new CardSpec
                 {
                     Title = $"{prefix}一键提取全部可捐藏品 ({museumItems.Count}项)"
                 };
-                var extractLayout = CardLayoutEngine.LayoutCard(extractSpec, x, y, w, m, Measure);
-                RenderCard(b, font, extractLayout, extractSelected, false, null, false, null, _theme.AccentBlue);
+                var extractLayout = CardLayoutEngine.LayoutCard(extractSpec, 0, y, w, m, Measure);
 
                 var capturedMuseum = museumItems.ToList();
-                _cards.Add(new InteractiveCard
+                cards.Add(new CachedCardItem
                 {
                     Id = "museum-extract-all",
-                    Bounds = TextWrapHelper.ToXnaRect(extractLayout.CardBounds),
+                    Layout = extractLayout,
+                    CardAccentColorRole = "blue",
                     PrimaryAction = () =>
                     {
                         RemoteGiftExtractor.TryExtractBundleItems(capturedMuseum, (ok, msg) =>
@@ -1310,22 +1257,16 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
         if (_quests.Count == 0 && _dayCtx.ReadyBundleItems.Count == 0 && _dayCtx.ReadyMuseumItems.Count == 0)
         {
-            var emptyLines = CardLayoutEngine.WrapText("当前任务日志中没有进行中的任务。接到信件或公告板委托后会自动显示在这里。", m.BodyScale, w - 12, Measure);
-            int lh = CardLayoutEngine.ComputeLineHeight(m.BodyScale, m.LineSpacing, Measure);
-            int cur = y + 8;
-            foreach (string line in emptyLines)
-            {
-                TextWrapHelper.DrawScaledText(b, font, line, new Vector2(x + 6, cur), _theme.TextMuted, m.BodyScale);
-                cur += lh;
-            }
-            return cur + 20;
+            emptyNotice = PhoneLayoutCache.BuildEmptyNotice(
+                "当前任务日志中没有进行中的任务。接到信件或公告板委托后会自动显示在这里。",
+                y + 8, w, m.BodyScale, m.LineSpacing, Measure);
+            return emptyNotice.StartY + emptyNotice.Lines.Count * emptyNotice.LineHeight + 20;
         }
 
         foreach (var q in _quests)
         {
             int maxLv = q.MaxRevealLevel;
             int level = Math.Min(GetRevealLevel($"quest:{q.Key}"), maxLv);
-            bool selected = _cards.Count == _selectedIndex;
             var blocks = new List<TextBlockSpec>();
 
             if (!string.IsNullOrWhiteSpace(q.TargetItemName))
@@ -1360,7 +1301,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
             if (level >= 3 && !string.IsNullOrWhiteSpace(q.HintLevel3))
                 blocks.Add(new TextBlockSpec { Text = $"策略 · {q.HintLevel3}", Scale = m.BodyScale, ColorRole = "green" });
 
-            string pinLabel = Game1.options.gamepadControls
+            string pinLabel = gamepadMode
                 ? (q.IsPinned ? "[X]追踪中" : "[X]追踪")
                 : (q.IsPinned ? "追踪中" : "追踪");
             string titleWithProgress = maxLv > 1 ? $"{q.Title} ({level}/{maxLv})" : q.Title;
@@ -1374,18 +1315,21 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 BodyBlocks = blocks
             };
 
-            var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
-            Color questAccent = q.NeededForBundle ? _theme.AccentAlert : (q.IsPinned ? _theme.AccentGold : _theme.AccentBlue);
-            RenderCard(b, font, layout, selected, q.NeededForBundle, pinLabel, q.IsPinned, _theme.AccentGold, questAccent);
+            var layout = CardLayoutEngine.LayoutCard(spec, 0, y, w, m, Measure);
+            string questAccentRole = q.NeededForBundle ? "alert" : (q.IsPinned ? "gold" : "blue");
 
             string questKey = q.Key;
             bool wasPinned = q.IsPinned;
             int capturedMaxLv = maxLv;
-            _cards.Add(new InteractiveCard
+            cards.Add(new CachedCardItem
             {
                 Id = questKey,
-                Bounds = TextWrapHelper.ToXnaRect(layout.CardBounds),
-                SecondaryBounds = layout.ActionButtonBounds.HasValue ? TextWrapHelper.ToXnaRect(layout.ActionButtonBounds.Value) : Rectangle.Empty,
+                Layout = layout,
+                IsAlert = q.NeededForBundle,
+                ActionButtonLabel = pinLabel,
+                ActionButtonActive = q.IsPinned,
+                ActiveButtonColorRole = "gold",
+                CardAccentColorRole = questAccentRole,
                 PrimaryAction = () =>
                 {
                     if (capturedMaxLv > 1)
@@ -1393,7 +1337,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 },
                 SecondaryAction = () =>
                 {
-                    _config.PinnedQuestKey = wasPinned ? "" : questKey;
+                    _config.SetActivePinnedQuestKey(wasPinned ? "" : questKey);
                     _saveConfig();
                     RefreshLiveState();
                     Game1.playSound("coin");
@@ -1406,10 +1350,11 @@ public sealed class PocketPhoneMenu : IClickableMenu
         return y;
     }
 
-    private int DrawNpcsTab(SpriteBatch b, SpriteFont font, int x, int y, int w)
+    private int BuildNpcsTabCache(SpriteFont font, int w, bool gamepadMode, List<CachedCardItem> cards)
     {
         var m = _theme.Metrics;
         TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
+        int y = 0;
 
         int trackedCount = _npcs.Count(n => n.IsTracked);
         var visibleNpcs = _showAllNpcs
@@ -1426,17 +1371,17 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 ? $"全部村民 ({_npcs.Count}) · 只看关注"
                 : $"已关注 {trackedCount} 人 · 展开全部村民"
         };
-        var toggleLayout = CardLayoutEngine.LayoutCard(toggleSpec, x, y, w, m, Measure);
-        bool toggleSelected = _cards.Count == _selectedIndex;
-        RenderCard(b, font, toggleLayout, toggleSelected, false, null, false, null, _theme.AccentBlue);
-        _cards.Add(new InteractiveCard
+        var toggleLayout = CardLayoutEngine.LayoutCard(toggleSpec, 0, y, w, m, Measure);
+        cards.Add(new CachedCardItem
         {
             Id = "npc-toggle-all",
-            Bounds = TextWrapHelper.ToXnaRect(toggleLayout.CardBounds),
+            Layout = toggleLayout,
+            CardAccentColorRole = "blue",
             PrimaryAction = () =>
             {
                 _showAllNpcs = !_showAllNpcs;
                 _scrollOffset = 0;
+                _layoutCache.MarkDirty();
                 Game1.playSound("smallSelect");
             }
         });
@@ -1445,7 +1390,6 @@ public sealed class PocketPhoneMenu : IClickableMenu
         foreach (var npc in visibleNpcs)
         {
             bool expanded = _expandedNpcIds.Contains(npc.InternalName);
-            bool selected = _cards.Count == _selectedIndex;
             var blocks = new List<TextBlockSpec>();
 
             // 今日聊天状态 + 本周送礼次数（2/2）+ 临近生日提醒
@@ -1506,7 +1450,7 @@ public sealed class PocketPhoneMenu : IClickableMenu
                     blocks.Add(new TextBlockSpec { Text = "暂无但喜欢：" + string.Join("、", npc.UnownedLikedGifts), Scale = m.BodyScale, ColorRole = "muted" });
             }
 
-            string trackLabel = Game1.options.gamepadControls
+            string trackLabel = gamepadMode
                 ? (npc.IsTracked ? "[X]已关注" : "[X]+关注")
                 : (npc.IsTracked ? "已关注" : "+关注");
             var giftIcons = npc.BackpackGifts
@@ -1529,20 +1473,24 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 BodyBlocks = blocks
             };
 
-            var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
-            Color npcAccent = npc.IsBirthdayToday ? _theme.AccentAlert : (npc.IsTracked ? _theme.AccentGreen : _theme.TextTitle);
-            RenderCard(b, font, layout, selected, npc.IsBirthdayToday, trackLabel, npc.IsTracked, _theme.AccentGreen, npcAccent);
+            var layout = CardLayoutEngine.LayoutCard(spec, 0, y, w, m, Measure);
+            string npcAccentRole = npc.IsBirthdayToday ? "alert" : (npc.IsTracked ? "green" : "title");
 
             string internalName = npc.InternalName;
-            _cards.Add(new InteractiveCard
+            cards.Add(new CachedCardItem
             {
                 Id = internalName,
-                Bounds = TextWrapHelper.ToXnaRect(layout.CardBounds),
-                SecondaryBounds = layout.ActionButtonBounds.HasValue ? TextWrapHelper.ToXnaRect(layout.ActionButtonBounds.Value) : Rectangle.Empty,
+                Layout = layout,
+                IsAlert = npc.IsBirthdayToday,
+                ActionButtonLabel = trackLabel,
+                ActionButtonActive = npc.IsTracked,
+                ActiveButtonColorRole = "green",
+                CardAccentColorRole = npcAccentRole,
                 PrimaryAction = () =>
                 {
                     if (!_expandedNpcIds.Add(internalName))
                         _expandedNpcIds.Remove(internalName);
+                    _layoutCache.MarkDirty();
                     Game1.playSound("shwip");
                 },
                 SecondaryAction = () =>
@@ -1562,22 +1510,20 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 var bestExtract = RemoteGiftExtractor.SelectBestExtractableGift(npc.StorageGifts, out _);
                 if (bestExtract is not null)
                 {
-                    bool extractSelected = _cards.Count == _selectedIndex;
                     string qTag = RemoteGiftExtractor.FormatQualitySuffix(bestExtract.Quality);
-                    string actionHint = Game1.options.gamepadControls ? "[A] " : "> ";
+                    string actionHint = gamepadMode ? "[A] " : "> ";
                     string titleText = bestExtract.IsCautioned
                         ? $"{actionHint}取出慎送礼：{bestExtract.DisplayName}{qTag} ({bestExtract.CautionReason}·{bestExtract.SourceLabel})"
                         : $"{actionHint}取出推荐礼：{bestExtract.DisplayName}{qTag} ({bestExtract.SourceLabel})";
                     var extractSpec = new CardSpec { Title = titleText };
-                    var extractLayout = CardLayoutEngine.LayoutCard(extractSpec, x, y, w, m, Measure);
-                    Color accent = bestExtract.IsCautioned ? _theme.AccentGold : _theme.AccentGreen;
-                    RenderCard(b, font, extractLayout, extractSelected, false, null, false, null, accent);
+                    var extractLayout = CardLayoutEngine.LayoutCard(extractSpec, 0, y, w, m, Measure);
 
                     var capturedGift = bestExtract;
-                    _cards.Add(new InteractiveCard
+                    cards.Add(new CachedCardItem
                     {
                         Id = $"extract:{internalName}",
-                        Bounds = TextWrapHelper.ToXnaRect(extractLayout.CardBounds),
+                        Layout = extractLayout,
+                        CardAccentColorRole = bestExtract.IsCautioned ? "gold" : "green",
                         PrimaryAction = () =>
                         {
                             RemoteGiftExtractor.TryExtractOneToInventory(capturedGift, (ok, msg) =>
@@ -1597,10 +1543,11 @@ public sealed class PocketPhoneMenu : IClickableMenu
         return y;
     }
 
-    private int DrawAdvisorTab(SpriteBatch b, SpriteFont font, int x, int y, int w)
+    private int BuildAdvisorTabCache(SpriteFont font, int w, List<CachedCardItem> cards)
     {
         var m = _theme.Metrics;
         TextBoxMetrics Measure(string txt, float scale) => TextWrapHelper.MeasureGameFont(font, txt, scale);
+        int y = 0;
 
         _aiCache.EnsureDay(_dayCtx);
         var (isLoading, loadingPreset) = _aiCache.GetLoadingState();
@@ -1620,7 +1567,6 @@ public sealed class PocketPhoneMenu : IClickableMenu
 
         foreach (var (preset, title) in presets)
         {
-            bool selected = _cards.Count == _selectedIndex;
             bool hasCache = _aiCache.TryGet(preset, out var cachedItem);
             bool isCurrent = activePreset == preset && hasCache;
             string btnTitle;
@@ -1639,23 +1585,17 @@ public sealed class PocketPhoneMenu : IClickableMenu
                 ActionButtonLabel = isCurrent ? "查看中" : ""
             };
 
-            var layout = CardLayoutEngine.LayoutCard(spec, x, y, w, m, Measure);
-            RenderCard(
-                b,
-                font,
-                layout,
-                selected,
-                false,
-                isCurrent ? "查看中" : null,
-                isCurrent,
-                _theme.AccentPurple,
-                isCurrent ? _theme.AccentPurple : _theme.TextTitle);
+            var layout = CardLayoutEngine.LayoutCard(spec, 0, y, w, m, Measure);
 
             var capturedPreset = preset;
-            _cards.Add(new InteractiveCard
+            cards.Add(new CachedCardItem
             {
                 Id = $"ai:{capturedPreset}",
-                Bounds = TextWrapHelper.ToXnaRect(layout.CardBounds),
+                Layout = layout,
+                ActionButtonLabel = isCurrent ? "查看中" : null,
+                ActionButtonActive = isCurrent,
+                ActiveButtonColorRole = "purple",
+                CardAccentColorRole = isCurrent ? "purple" : "title",
                 PrimaryAction = () => TriggerAiAdvisor(capturedPreset, forceRefresh: false),
                 SecondaryAction = () => TriggerAiAdvisor(capturedPreset, forceRefresh: true)
             });
@@ -1687,69 +1627,29 @@ public sealed class PocketPhoneMenu : IClickableMenu
             replyBody = _aiDefaultHint;
         }
 
-        var replyBlocks = BuildSemanticAdvisorBlocks(replyBody, m.BodyScale);
+        var replyBlocks = PhoneLayoutCache.BuildSemanticAdvisorBlocks(replyBody, m.BodyScale);
         var replySpec = new CardSpec
         {
             Title = replyTitle,
             BodyBlocks = replyBlocks
         };
-        var replyLayout = CardLayoutEngine.LayoutCard(replySpec, x, y, w, m, Measure);
-        RenderCard(b, font, replyLayout, false, false, null, false, null, _theme.AccentPurple);
+        var replyLayout = CardLayoutEngine.LayoutCard(replySpec, 0, y, w, m, Measure);
+        cards.Add(new CachedCardItem
+        {
+            Id = "ai-reply",
+            Layout = replyLayout,
+            IsInteractive = false,
+            CardAccentColorRole = "purple"
+        });
 
         return y + replyLayout.CardBounds.Height + 8;
     }
 
-    private static List<TextBlockSpec> BuildSemanticAdvisorBlocks(string replyBody, float scale)
+    private static string FormatGiftMatch(GiftMatchItem item) => (item.IsLoved, item.IsCautioned) switch
     {
-        var blocks = new List<TextBlockSpec>();
-        if (string.IsNullOrWhiteSpace(replyBody))
-            return blocks;
-
-        string[] lines = replyBody.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        foreach (string raw in lines)
-        {
-            string line = raw.Trim();
-            if (line.Length == 0)
-                continue;
-
-            string role = ClassifyAdvisorLineColorRole(line);
-            blocks.Add(new TextBlockSpec
-            {
-                Text = line,
-                Scale = scale,
-                ColorRole = role
-            });
-        }
-
-        if (blocks.Count == 0)
-            blocks.Add(new TextBlockSpec { Text = replyBody, Scale = scale, ColorRole = "primary" });
-
-        return blocks;
-    }
-
-    private static string ClassifyAdvisorLineColorRole(string line)
-    {
-        if (line.StartsWith("出门携带", StringComparison.Ordinal))
-            return "green";
-        if (line.StartsWith("留着别送", StringComparison.Ordinal) || line.Contains("严禁") || line.Contains("别乱卖"))
-            return "alert";
-        if (line.StartsWith("先做", StringComparison.Ordinal) || line.StartsWith("钱怎么留", StringComparison.Ordinal) || line.StartsWith("顺路献祭", StringComparison.Ordinal))
-            return "gold";
-        if (line.Contains("送") && (line.Contains("去") || line.Contains("遇") || line.Contains("找")))
-            return "blue";
-        if (line.Contains("生日") || line.Contains("截止"))
-            return "purple";
-        return "primary";
-    }
-
-    private static string FormatGiftMatch(GiftMatchItem item)
-    {
-        if (item.IsLoved && item.IsCautioned)
-            return $"{item.DisplayName}(最爱·{item.CautionReason})";
-        if (item.IsLoved)
-            return $"{item.DisplayName}(最爱)";
-        if (item.IsCautioned)
-            return $"{item.DisplayName}({item.CautionReason})";
-        return item.DisplayName;
-    }
+        (true, true) => $"{item.DisplayName}(最爱·{item.CautionReason})",
+        (true, false) => $"{item.DisplayName}(最爱)",
+        (false, true) => $"{item.DisplayName}({item.CautionReason})",
+        _ => item.DisplayName
+    };
 }

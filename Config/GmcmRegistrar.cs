@@ -32,7 +32,13 @@ public static class GmcmRegistrar
 
         gmcm.Register(
             mod: manifest,
-            reset: () => setConfig(new ModConfig()),
+            reset: () =>
+            {
+                string activeSaveKey = getConfig().GetActiveSaveKey();
+                var fresh = new ModConfig();
+                fresh.SetActiveSaveKey(activeSaveKey);
+                setConfig(fresh);
+            },
             save: saveConfig
         );
 
@@ -80,18 +86,18 @@ public static class GmcmRegistrar
 
         gmcm.AddTextOption(
             mod: manifest,
-            getValue: () => string.Join(", ", getConfig().TrackedNpcs),
+            getValue: () => string.Join(", ", getConfig().GetActiveTrackedNpcs()),
             setValue: val =>
             {
-                getConfig().TrackedNpcs = val
+                getConfig().SetActiveTrackedNpcs(val
                     .Split(new[] { ',', '，', ';', '；' }, StringSplitOptions.RemoveEmptyEntries)
                     .Select(s => s.Trim())
                     .Where(s => s.Length > 0)
                     .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                    .ToList());
             },
-            name: () => "意向攻略 NPC（也可在游戏内人物页直接勾选）",
-            tooltip: () => "逗号分隔 NPC 英文名，如 Abigail, Sebastian；更推荐直接在游戏内人物标签页点选关注。"
+            name: () => "意向攻略 NPC（按当前存档独立保存）",
+            tooltip: () => "逗号分隔 NPC 英文名，如 Abigail, Sebastian；按当前单人/联机存档分别隔离保存，不会串档。"
         );
 
         gmcm.AddSectionTitle(manifest, () => "外观与排版（保存即生效，无需手动改文件）");

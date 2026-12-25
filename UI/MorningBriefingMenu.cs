@@ -133,40 +133,8 @@ public sealed class MorningBriefingMenu : IClickableMenu
         }
     }
 
-    public void TriggerGamepadSecondaryAction()
-    {
-        CycleFocusNpc(1);
-    }
-
-    private static bool IsGamepadButtonPressed(Buttons button)
-    {
-        if (!Game1.options.gamepadControls)
-            return false;
-        var pad = Game1.input.GetGamePadState();
-        return pad.IsConnected && pad.IsButtonDown(button);
-    }
-
     public override void receiveLeftClick(int x, int y, bool playSound = true)
     {
-        // 手柄 A 键被星露谷转成 receiveLeftClick 时，直接触发当前焦点按钮，不受残留虚拟光标影响
-        if (IsGamepadButtonPressed(Buttons.A))
-        {
-            if (!_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64))
-                return;
-            if (_focusedButton == 0)
-            {
-                Game1.playSound("smallSelect");
-                this.exitThisMenuNoSound();
-                _openFullPhone();
-            }
-            else
-            {
-                Game1.playSound("bigDeSelect");
-                this.exitThisMenuNoSound();
-            }
-            return;
-        }
-
         if (_focusNpcs.Count > 1 && !_npcLineBounds.IsEmpty && _npcLineBounds.Contains(x, y))
         {
             CycleFocusNpc(1);
@@ -197,12 +165,6 @@ public sealed class MorningBriefingMenu : IClickableMenu
 
     public override void receiveRightClick(int x, int y, bool playSound = true)
     {
-        if (IsGamepadButtonPressed(Buttons.X))
-        {
-            CycleFocusNpc(1);
-            return;
-        }
-
         Game1.playSound("bigDeSelect");
         this.exitThisMenuNoSound();
     }
@@ -231,56 +193,6 @@ public sealed class MorningBriefingMenu : IClickableMenu
     }
 
     public override void applyMovementKey(int direction) { }
-
-    public override void receiveGamePadButton(Buttons b)
-    {
-        switch (b)
-        {
-            case Buttons.LeftShoulder:
-                CycleFocusNpc(-1);
-                break;
-            case Buttons.RightShoulder:
-                CycleFocusNpc(1);
-                break;
-            case Buttons.DPadLeft:
-            case Buttons.LeftThumbstickLeft:
-                if (_inputGuard.TryAcquireNavigation(Game1.ticks, Environment.TickCount64))
-                {
-                    _focusedButton = 0;
-                    Game1.playSound("shiny4");
-                }
-                break;
-            case Buttons.DPadRight:
-            case Buttons.LeftThumbstickRight:
-                if (_inputGuard.TryAcquireNavigation(Game1.ticks, Environment.TickCount64))
-                {
-                    _focusedButton = 1;
-                    Game1.playSound("shiny4");
-                }
-                break;
-            case Buttons.A:
-                if (!_inputGuard.TryAcquireAction(Game1.ticks, Environment.TickCount64))
-                    break;
-                if (_focusedButton == 0)
-                {
-                    Game1.playSound("smallSelect");
-                    this.exitThisMenuNoSound();
-                    _openFullPhone();
-                }
-                else
-                {
-                    Game1.playSound("bigDeSelect");
-                    this.exitThisMenuNoSound();
-                }
-                break;
-            case Buttons.B:
-            case Buttons.Start:
-            case Buttons.Back:
-                Game1.playSound("bigDeSelect");
-                this.exitThisMenuNoSound();
-                break;
-        }
-    }
 
     public override void receiveKeyPress(Keys key)
     {

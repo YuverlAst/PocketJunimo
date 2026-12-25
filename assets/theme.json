@@ -29,7 +29,6 @@
     "cardDivider": "#E6E0D2",
     "tabBarBg": "#ECE8DE",
     "tabActiveBg": "#FFFFFF",
-    "tabInactiveBg": "#ECE8DE",
     "tabBorder": "#CCC5B5",
     "selectedBorder": "#D48A27",
     "textTitle": "#264B63",
@@ -39,8 +38,6 @@
     "accentBlue": "#286A9E",
     "accentAlert": "#C84637",
     "accentGold": "#B57214",
-    "accentPurple": "#634B9E",
-    "headerText": "#F4F7FC",
-    "footerText": "#9CA6B8"
+    "accentPurple": "#634B9E"
   }
 }

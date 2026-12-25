@@ -570,13 +570,16 @@ public static class TextWrapHelper
         SpriteBatch b,
         SpriteFont font,
         LaidOutTextBlock block,
-        Color color)
+        Color color,
+        int offsetX = 0,
+        int offsetY = 0)
     {
-        int curY = block.Bounds.Y;
+        int curY = offsetY + block.Bounds.Y;
+        int x = offsetX + block.Bounds.X;
         foreach (string line in block.Lines)
         {
             if (!string.IsNullOrEmpty(line))
-                DrawScaledText(b, font, line, new Vector2(block.Bounds.X, curY), color, block.Scale);
+                DrawScaledText(b, font, line, new Vector2(x, curY), color, block.Scale);
             curY += block.LineHeight;
         }
     }

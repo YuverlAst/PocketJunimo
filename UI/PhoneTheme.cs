@@ -51,7 +51,6 @@ public sealed class PhoneTheme
     public Color CardDivider => GetColor("cardDivider", new Color(230, 224, 210));
     public Color TabBarBg => GetColor("tabBarBg", new Color(236, 232, 222));
     public Color TabActiveBg => GetColor("tabActiveBg", Color.White);
-    public Color TabInactiveBg => GetColor("tabInactiveBg", new Color(236, 232, 222));
     public Color TabBorder => GetColor("tabBorder", new Color(204, 197, 181));
     public Color SelectedBorder => GetColor("selectedBorder", new Color(212, 138, 39));
     public Color TextTitle => GetColor("textTitle", new Color(38, 75, 99));
@@ -62,8 +61,6 @@ public sealed class PhoneTheme
     public Color AccentAlert => GetColor("accentAlert", new Color(200, 70, 55));
     public Color AccentGold => GetColor("accentGold", new Color(181, 114, 20));
     public Color AccentPurple => GetColor("accentPurple", new Color(99, 75, 158));
-    public Color HeaderText => GetColor("headerText", new Color(244, 247, 252));
-    public Color FooterText => GetColor("footerText", new Color(156, 166, 184));
 
     private readonly Dictionary<string, Color> _parsedColors = new(StringComparer.OrdinalIgnoreCase);
 
@@ -208,7 +205,6 @@ public sealed class PhoneTheme
                 ["cardDivider"] = "#E6E0D2",
                 ["tabBarBg"] = "#ECE8DE",
                 ["tabActiveBg"] = "#FFFFFF",
-                ["tabInactiveBg"] = "#ECE8DE",
                 ["tabBorder"] = "#CCC5B5",
                 ["selectedBorder"] = "#D48A27",
                 ["textTitle"] = "#264B63",
@@ -235,7 +231,6 @@ public sealed class PhoneTheme
                 ["cardDivider"] = "#E5EAF2",
                 ["tabBarBg"] = "#EDF1F6",
                 ["tabActiveBg"] = "#FFFFFF",
-                ["tabInactiveBg"] = "#EDF1F6",
                 ["tabBorder"] = "#CBD3DF",
                 ["selectedBorder"] = "#D68A24",
                 ["textTitle"] = "#234E6E",
@@ -262,7 +257,6 @@ public sealed class PhoneTheme
                 ["cardDivider"] = "#B5834E",
                 ["tabBarBg"] = "#E2B97B",
                 ["tabActiveBg"] = "#FFF6E3",
-                ["tabInactiveBg"] = "#CFA265",
                 ["tabBorder"] = "#7C4920",
                 ["selectedBorder"] = "#9A4A14",
                 ["textTitle"] = "#3B1A0A",

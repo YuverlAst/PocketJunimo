@@ -37,6 +37,7 @@ public sealed class ModEntry : Mod
         ReloadAssets(logResult: true);
 
         helper.Events.GameLoop.GameLaunched += OnGameLaunched;
+        helper.Events.GameLoop.SaveLoaded += OnSaveLoaded;
         helper.Events.GameLoop.DayStarted += OnDayStarted;
         helper.Events.GameLoop.ReturnedToTitle += OnReturnedToTitle;
         helper.Events.GameLoop.UpdateTicked += OnUpdateTicked;
@@ -140,11 +141,25 @@ public sealed class ModEntry : Mod
             saveConfig: SaveConfig);
     }
 
+    private void SyncActiveSaveProfileKey()
+    {
+        if (Context.IsWorldReady && Game1.player is not null)
+            _config.SetActiveSaveKey(ModConfig.BuildSaveProfileKey(Game1.uniqueIDForThisGame, Game1.player.UniqueMultiplayerID));
+        else
+            _config.SetActiveSaveKey("");
+    }
+
+    private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
+    {
+        SyncActiveSaveProfileKey();
+    }
+
     private void OnDayStarted(object? sender, DayStartedEventArgs e)
     {
         if (!Context.IsWorldReady || _ruleEngine is null || _stateReader is null)
             return;
 
+        SyncActiveSaveProfileKey();
         _aiCache.Clear();
         var (_, tips, _, npcs) = CaptureFullSnapshot();
         var tracked = npcs.Where(n => n.IsTracked || n.IsBirthdayToday).ToList();
@@ -163,6 +178,7 @@ public sealed class ModEntry : Mod
 
     private void OnReturnedToTitle(object? sender, ReturnedToTitleEventArgs e)
     {
+        _config.SetActiveSaveKey("");
         _aiCache.Clear();
         _pendingMorningPopup = false;
         _morningDelayTicks = 0;
@@ -352,20 +368,7 @@ public sealed class ModEntry : Mod
 
     private (DayContextSnapshot ctx, IReadOnlyList<ProgressiveTip> tips, List<QuestAdvice> quests, List<NpcProfile> npcs) CaptureFullSnapshot()
     {
-        var dayCtx = _stateReader!.CaptureDayContext();
-        var ownedItems = InventoryScanner.ScanAllOwnedItems();
-        dayCtx.OwnedItemIds = new HashSet<string>(
-            ownedItems.Where(o => !string.IsNullOrWhiteSpace(o.BareItemId) && o.Stack > 0).Select(o => o.BareItemId),
-            StringComparer.OrdinalIgnoreCase);
-        dayCtx.HayInStorage = ownedItems
-            .Where(o => string.Equals(o.BareItemId, "178", StringComparison.OrdinalIgnoreCase) && o.Stack > 0)
-            .Sum(o => o.Stack);
-        dayCtx.ReadyBundleItems = _stateReader.BuildReadyBundleExtractItems(ownedItems);
-        dayCtx.ReadyMuseumItems = _stateReader.BuildReadyMuseumExtractItems(ownedItems);
-        var tips = _ruleEngine!.BuildDailyTips(dayCtx);
-        var quests = _stateReader.BuildQuestAdvices(_config, dayCtx, ownedItems);
-        var npcs = _stateReader.BuildNpcProfiles(_config, ownedItems, dayCtx, quests);
-        return (dayCtx, tips, quests, npcs);
+        return _stateReader!.CaptureFullSnapshot(_config, _ruleEngine!);
     }
 
     private void SaveConfig()

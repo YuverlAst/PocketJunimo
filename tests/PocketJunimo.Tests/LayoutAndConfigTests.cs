@@ -289,4 +289,91 @@ public sealed class LayoutAndConfigTests
         Assert.True(layout.BodyBlocks[0].Bounds.Y >= layout.ItemSlots[^1].Bounds.Bottom);
         Assert.True(layout.BodyBlocks[0].Bounds.Bottom <= layout.CardBounds.Bottom - metrics.CardPaddingY);
     }
+
+    [Fact]
+    public void PhoneLayoutCache_CullsOffscreenCardsAndMapsScrolledCoordinates()
+    {
+        // 视口纵向区间 [100, 400]，scrollOffset = 250 -> originY = 100 + 10 - 250 = -140
+        int viewportTop = 100;
+        int viewportBottom = 400;
+        int originX = 30;
+        int originY = viewportTop + 10 - 250;
+
+        // 卡片 0 在内容区 [0, 120] -> 屏幕 [-140, -20]，完全在视口上方，应剔除
+        Assert.False(PhoneLayoutCache.IsRangeVisible(0, 120, originY, viewportTop, viewportBottom));
+        // 卡片 1 在内容区 [200, 360] -> 屏幕 [60, 220]，部分进入视口，应绘制
+        Assert.True(PhoneLayoutCache.IsRangeVisible(200, 360, originY, viewportTop, viewportBottom));
+        // 卡片 2 在内容区 [600, 720] -> 屏幕 [460, 580]，完全在视口下方，应剔除
+        Assert.False(PhoneLayoutCache.IsRangeVisible(600, 720, originY, viewportTop, viewportBottom));
+
+        // 屏幕坐标 (120, 160) 应精确映射到内容坐标 (90, 300)
+        var (cx, cy) = PhoneLayoutCache.ScreenToContent(120, 160, originX, originY);
+        Assert.Equal(90, cx);
+        Assert.Equal(300, cy);
+        Assert.True(PhoneLayoutCache.ContainsPoint(new LayoutRect(0, 200, 380, 160), cx, cy));
+    }
+
+    [Fact]
+    public void PhoneLayoutCache_InvalidatesOnlyOnDirtyWidthGamepadOrAdvisorChange()
+    {
+        var cache = new PhoneLayoutCache();
+        Assert.True(cache.NeedsRebuild(contentWidth: 400, gamepadMode: false, advisorSignature: null));
+
+        var card = new CachedCardItem
+        {
+            Id = "c1",
+            Layout = new CardLayoutResult { CardBounds = new LayoutRect(0, 0, 400, 90) },
+            IsInteractive = true
+        };
+        var nonInteractive = new CachedCardItem
+        {
+            Id = "reply",
+            Layout = new CardLayoutResult { CardBounds = new LayoutRect(0, 100, 400, 120) },
+            IsInteractive = false
+        };
+
+        cache.Commit(400, false, "sig-1", 230, null, null, new[] { card, nonInteractive });
+        Assert.False(cache.NeedsRebuild(400, false, "sig-1"));
+        Assert.Equal(2, cache.AllCards.Count);
+        Assert.Single(cache.InteractiveCards);
+
+        // 宽度、手柄模式、AI 签名或显式 MarkDirty 才触发重建
+        Assert.True(cache.NeedsRebuild(420, false, "sig-1"));
+        Assert.True(cache.NeedsRebuild(400, true, "sig-1"));
+        Assert.True(cache.NeedsRebuild(400, false, "sig-2"));
+
+        cache.MarkDirty();
+        Assert.True(cache.NeedsRebuild(400, false, "sig-1"));
+    }
+
+    [Fact]
+    public void SaveTrackingStore_IsolatesTrackedNpcsAndPinnedQuestPerSaveProfile()
+    {
+        var profiles = new Dictionary<string, SaveTrackingProfile>(StringComparer.OrdinalIgnoreCase);
+        var legacyTracked = new List<string> { "Abigail" };
+        string legacyPinned = "legacy-quest";
+
+        string singlePlayerKey = SaveTrackingStore.BuildSaveProfileKey(111111UL, 1001L);
+        string multiplayerKey = SaveTrackingStore.BuildSaveProfileKey(222222UL, 2002L);
+
+        // 单人存档：不继承旧版全局关注，独立关注海莉并追踪任务 A
+        Assert.Empty(SaveTrackingStore.GetActiveTrackedNpcs(profiles, legacyTracked, singlePlayerKey));
+        Assert.Equal("", SaveTrackingStore.GetActivePinnedQuestKey(profiles, legacyPinned, singlePlayerKey));
+        Assert.True(SaveTrackingStore.ToggleTrackedNpc(profiles, legacyTracked, singlePlayerKey, "Haley"));
+        SaveTrackingStore.SetActivePinnedQuestKey(profiles, v => legacyPinned = v, singlePlayerKey, "quest-a");
+
+        // 切到新开的联机存档：必须完全干净，绝不继承单人存档的关注 NPC 与追踪任务
+        var mpTracked = SaveTrackingStore.GetActiveTrackedNpcs(profiles, legacyTracked, multiplayerKey);
+        Assert.Empty(mpTracked);
+        Assert.Equal("", SaveTrackingStore.GetActivePinnedQuestKey(profiles, legacyPinned, multiplayerKey));
+
+        // 在联机存档关注塞巴斯蒂安后切回单人存档：两者互不干扰
+        Assert.True(SaveTrackingStore.ToggleTrackedNpc(profiles, legacyTracked, multiplayerKey, "Sebastian"));
+        SaveTrackingStore.SetActivePinnedQuestKey(profiles, v => legacyPinned = v, multiplayerKey, "quest-mp");
+
+        var spTrackedAgain = SaveTrackingStore.GetActiveTrackedNpcs(profiles, legacyTracked, singlePlayerKey);
+        Assert.Contains("Haley", spTrackedAgain);
+        Assert.DoesNotContain("Sebastian", spTrackedAgain);
+        Assert.Equal("quest-a", SaveTrackingStore.GetActivePinnedQuestKey(profiles, legacyPinned, singlePlayerKey));
+    }
 }

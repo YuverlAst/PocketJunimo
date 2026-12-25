@@ -65,46 +65,6 @@ public static class IndoorBedroomReachability
     }
 
     /// <summary>
-    /// 使用差分 BFS 判定目标坐标 (targetX, targetY) 是否被当前锁着的卧室门隔离。
-    /// - walkableBase[x, y]：基础可通行地板（含所有普通门与卧室门位置）。
-    /// - lockedDoorMask[x, y]：对当前玩家锁着的卧室门位置。
-    /// - entryPoints：室内地图入口坐标（如 Warp 出口格）。
-    /// </summary>
-    public static bool IsTileBehindLockedDoor(
-        bool[,] walkableBase,
-        bool[,] lockedDoorMask,
-        IReadOnlyList<(int X, int Y)> entryPoints,
-        int targetX,
-        int targetY)
-    {
-        int width = walkableBase.GetLength(0);
-        int height = walkableBase.GetLength(1);
-        if (width <= 0 || height <= 0 || entryPoints.Count == 0)
-            return false;
-
-        bool hasAnyLockedDoor = false;
-        for (int x = 0; x < width && !hasAnyLockedDoor; x++)
-        {
-            for (int y = 0; y < height; y++)
-            {
-                if (lockedDoorMask[x, y])
-                {
-                    hasAnyLockedDoor = true;
-                    break;
-                }
-            }
-        }
-        if (!hasAnyLockedDoor)
-            return false;
-
-        var reachableUnlocked = RunBfs(walkableBase, null, entryPoints);
-        var reachableLocked = RunBfs(walkableBase, lockedDoorMask, entryPoints);
-
-        return IsPointOrAdjacentReachable(reachableUnlocked, targetX, targetY)
-            && !IsPointOrAdjacentReachable(reachableLocked, targetX, targetY);
-    }
-
-    /// <summary>
     /// 预计算同一张室内地图的可达矩阵与卧室归属图，避免对同图多个 NPC/日程重复 BFS。
     /// </summary>
     public sealed class PrecomputedMapReachability
@@ -122,29 +82,6 @@ public static class IndoorBedroomReachability
         private readonly List<BedroomGroup> _groups;
         private readonly bool _hasLockedDoors;
         private readonly bool _hasBedrooms;
-
-        public PrecomputedMapReachability(
-            bool[,] walkableBase,
-            bool[,] lockedDoorMask,
-            IReadOnlyList<(int X, int Y)> entryPoints,
-            bool hasLockedDoors)
-        {
-            _hasLockedDoors = hasLockedDoors && entryPoints.Count > 0;
-            _hasBedrooms = false;
-            _groups = new List<BedroomGroup>();
-            _reachablePublic = new bool[0, 0];
-            _roomGroupIndex = new int[0, 0];
-            if (_hasLockedDoors)
-            {
-                _reachableUnlocked = RunBfs(walkableBase, null, entryPoints);
-                _reachableLocked = RunBfs(walkableBase, lockedDoorMask, entryPoints);
-            }
-            else
-            {
-                _reachableUnlocked = new bool[0, 0];
-                _reachableLocked = new bool[0, 0];
-            }
-        }
 
         public PrecomputedMapReachability(
             bool[,] walkableBase,
@@ -280,15 +217,6 @@ public static class IndoorBedroomReachability
                     }
                 }
             }
-        }
-
-        public bool IsBehindLockedDoor(int tileX, int tileY)
-        {
-            if (!_hasLockedDoors)
-                return false;
-
-            return IsPointOrAdjacentReachable(_reachableUnlocked, tileX, tileY)
-                && !IsPointOrAdjacentReachable(_reachableLocked, tileX, tileY);
         }
 
         /// <summary>

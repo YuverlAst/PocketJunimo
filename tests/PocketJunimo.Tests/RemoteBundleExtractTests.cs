@@ -113,4 +113,18 @@ public class RemoteBundleExtractTests
         Assert.Contains(groups, g => g.AreaName == "茶水间" && g.BundleName == "夏季作物" && g.Items.Count == 2);
         Assert.Contains(groups, g => g.AreaName == "工艺室" && g.BundleName == "夏季觅食" && g.Items.Count == 2);
     }
+
+    [Fact]
+    public void ComputeActuallyAddedCount_HandlesFullPartialAndBlockedInventoryWithoutDuping()
+    {
+        // 全部放入（remaining = 0）
+        Assert.Equal(5, RemoteGiftExtractor.ComputeActuallyAddedCount(requestedTake: 5, remainingStackAfterAdd: 0));
+        // 背包无空位但已有 997 堆叠：只塞进 2 个、退回 3 个 -> 只扣原箱 2 个，绝不刷物
+        Assert.Equal(2, RemoteGiftExtractor.ComputeActuallyAddedCount(requestedTake: 5, remainingStackAfterAdd: 3));
+        // 背包完全满：退回 5 个 -> 扣 0 个
+        Assert.Equal(0, RemoteGiftExtractor.ComputeActuallyAddedCount(requestedTake: 5, remainingStackAfterAdd: 5));
+        // 异常边界保护
+        Assert.Equal(0, RemoteGiftExtractor.ComputeActuallyAddedCount(requestedTake: 0, remainingStackAfterAdd: 0));
+        Assert.Equal(0, RemoteGiftExtractor.ComputeActuallyAddedCount(requestedTake: 5, remainingStackAfterAdd: 9));
+    }
 }

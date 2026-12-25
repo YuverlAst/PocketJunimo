@@ -10,8 +10,105 @@ public enum MorningPopupMode
     Disabled
 }
 
+public sealed class SaveTrackingProfile
+{
+    public List<string> TrackedNpcs { get; set; } = new();
+    public string PinnedQuestKey { get; set; } = "";
+}
+
+/// <summary>
+/// 纯 C# 跨存档关注/追踪隔离逻辑（无 SMAPI 运行库依赖，支持单元测试直接验证）。
+/// </summary>
+public static class SaveTrackingStore
+{
+    public static string BuildSaveProfileKey(ulong uniqueIdForThisGame, long playerUniqueMultiplayerId)
+        => uniqueIdForThisGame == 0 ? "" : $"{uniqueIdForThisGame}_{playerUniqueMultiplayerId}";
+
+    private static SaveTrackingProfile? GetOrCreateProfile(
+        Dictionary<string, SaveTrackingProfile> saveProfiles,
+        string? activeSaveKey)
+    {
+        if (string.IsNullOrWhiteSpace(activeSaveKey))
+            return null;
+
+        if (!saveProfiles.TryGetValue(activeSaveKey, out var profile) || profile is null)
+        {
+            profile = new SaveTrackingProfile();
+            saveProfiles[activeSaveKey] = profile;
+        }
+        profile.TrackedNpcs ??= new List<string>();
+        return profile;
+    }
+
+    public static List<string> GetActiveTrackedNpcs(
+        Dictionary<string, SaveTrackingProfile> saveProfiles,
+        List<string> fallbackTrackedNpcs,
+        string? activeSaveKey)
+    {
+        var profile = GetOrCreateProfile(saveProfiles, activeSaveKey);
+        return profile is not null ? profile.TrackedNpcs : fallbackTrackedNpcs;
+    }
+
+    public static void SetActiveTrackedNpcs(
+        Dictionary<string, SaveTrackingProfile> saveProfiles,
+        Action<List<string>> setFallback,
+        string? activeSaveKey,
+        List<string> npcs)
+    {
+        var clean = npcs ?? new List<string>();
+        var profile = GetOrCreateProfile(saveProfiles, activeSaveKey);
+        if (profile is not null)
+            profile.TrackedNpcs = clean;
+        else
+            setFallback(clean);
+    }
+
+    public static string GetActivePinnedQuestKey(
+        Dictionary<string, SaveTrackingProfile> saveProfiles,
+        string? fallbackPinnedQuestKey,
+        string? activeSaveKey)
+    {
+        var profile = GetOrCreateProfile(saveProfiles, activeSaveKey);
+        return profile is not null ? (profile.PinnedQuestKey ?? "") : (fallbackPinnedQuestKey ?? "");
+    }
+
+    public static void SetActivePinnedQuestKey(
+        Dictionary<string, SaveTrackingProfile> saveProfiles,
+        Action<string> setFallback,
+        string? activeSaveKey,
+        string? questKey)
+    {
+        string clean = questKey?.Trim() ?? "";
+        var profile = GetOrCreateProfile(saveProfiles, activeSaveKey);
+        if (profile is not null)
+            profile.PinnedQuestKey = clean;
+        else
+            setFallback(clean);
+    }
+
+    public static bool ToggleTrackedNpc(
+        Dictionary<string, SaveTrackingProfile> saveProfiles,
+        List<string> fallbackTrackedNpcs,
+        string? activeSaveKey,
+        string internalName)
+    {
+        var list = GetActiveTrackedNpcs(saveProfiles, fallbackTrackedNpcs, activeSaveKey);
+        int idx = list.FindIndex(n => string.Equals(n, internalName, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0)
+        {
+            list.RemoveAt(idx);
+            return false;
+        }
+
+        list.Add(internalName);
+        return true;
+    }
+}
+
 public sealed class ModConfig : IAiSettings
 {
+    private string _activeSaveKey = "";
+
     /// <summary>
     /// 默认同时支持键盘（F2）、手柄单按右摇杆下压（RightStick）以及手柄组合键（LB + 手柄 Y）。
     /// 注意：SMAPI 中手柄 Y 必须写 ControllerY，写 Y 会被解析成键盘 Y。
@@ -29,11 +126,14 @@ public sealed class ModConfig : IAiSettings
     /// <summary>每天醒来时的晨间推送策略：Always / SpecialDaysOnly / Disabled。</summary>
     public string MorningPopupMode { get; set; } = nameof(Config.MorningPopupMode.Always);
 
-    /// <summary>意向攻略 NPC 英文内部名列表（如 Abigail, Sebastian），可在游戏内人物页直接点选。</summary>
+    /// <summary>标题页默认/旧版兼容的意向攻略 NPC 列表；进入具体存档后自动按 SaveProfiles 独立隔离。</summary>
     public List<string> TrackedNpcs { get; set; } = new();
 
-    /// <summary>当前锁定的任务标识（ID 或标题）。</summary>
+    /// <summary>标题页默认/旧版兼容的锁定任务标识；进入具体存档后自动按 SaveProfiles 独立隔离。</summary>
     public string PinnedQuestKey { get; set; } = "";
+
+    /// <summary>按「存档唯一ID + 玩家ID」隔离的关注 NPC 与追踪任务，避免不同单人/联机存档互相继承。</summary>
+    public Dictionary<string, SaveTrackingProfile> SaveProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>界面外观主题：NativeWood（原版手账，默认）/ SteelBlue / SilverLight / Custom。</summary>
     public string UiThemePreset { get; set; } = "NativeWood";
@@ -78,21 +178,48 @@ public sealed class ModConfig : IAiSettings
             : Config.MorningPopupMode.Always;
     }
 
+    public static string BuildSaveProfileKey(ulong uniqueIdForThisGame, long playerUniqueMultiplayerId)
+        => SaveTrackingStore.BuildSaveProfileKey(uniqueIdForThisGame, playerUniqueMultiplayerId);
+
+    public string GetActiveSaveKey() => _activeSaveKey;
+
+    public void SetActiveSaveKey(string? saveKey)
+    {
+        _activeSaveKey = saveKey?.Trim() ?? "";
+    }
+
+    public List<string> GetActiveTrackedNpcs()
+    {
+        this.SaveProfiles ??= new Dictionary<string, SaveTrackingProfile>(StringComparer.OrdinalIgnoreCase);
+        return SaveTrackingStore.GetActiveTrackedNpcs(this.SaveProfiles, this.TrackedNpcs, _activeSaveKey);
+    }
+
+    public void SetActiveTrackedNpcs(List<string> npcs)
+    {
+        this.SaveProfiles ??= new Dictionary<string, SaveTrackingProfile>(StringComparer.OrdinalIgnoreCase);
+        SaveTrackingStore.SetActiveTrackedNpcs(this.SaveProfiles, v => this.TrackedNpcs = v, _activeSaveKey, npcs);
+    }
+
+    public string GetActivePinnedQuestKey()
+    {
+        this.SaveProfiles ??= new Dictionary<string, SaveTrackingProfile>(StringComparer.OrdinalIgnoreCase);
+        return SaveTrackingStore.GetActivePinnedQuestKey(this.SaveProfiles, this.PinnedQuestKey, _activeSaveKey);
+    }
+
+    public void SetActivePinnedQuestKey(string? questKey)
+    {
+        this.SaveProfiles ??= new Dictionary<string, SaveTrackingProfile>(StringComparer.OrdinalIgnoreCase);
+        SaveTrackingStore.SetActivePinnedQuestKey(this.SaveProfiles, v => this.PinnedQuestKey = v, _activeSaveKey, questKey);
+    }
+
     public bool IsNpcTracked(string internalName)
     {
-        return this.TrackedNpcs.Any(n => string.Equals(n, internalName, StringComparison.OrdinalIgnoreCase));
+        return GetActiveTrackedNpcs().Any(n => string.Equals(n, internalName, StringComparison.OrdinalIgnoreCase));
     }
 
     public bool ToggleTrackedNpc(string internalName)
     {
-        int idx = this.TrackedNpcs.FindIndex(n => string.Equals(n, internalName, StringComparison.OrdinalIgnoreCase));
-        if (idx >= 0)
-        {
-            this.TrackedNpcs.RemoveAt(idx);
-            return false;
-        }
-
-        this.TrackedNpcs.Add(internalName);
-        return true;
+        this.SaveProfiles ??= new Dictionary<string, SaveTrackingProfile>(StringComparer.OrdinalIgnoreCase);
+        return SaveTrackingStore.ToggleTrackedNpc(this.SaveProfiles, this.TrackedNpcs, _activeSaveKey, internalName);
     }
 }

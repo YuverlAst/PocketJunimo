@@ -104,9 +104,10 @@ public static class RemoteGiftExtractor
         }
 
         // 2. 多人联机房主（权威端）：确认没被客机开着后直接同步权威扣减，自动经 NetField 同步全员
+        var mutex = chest.GetMutex();
         if (Game1.IsMasterGame)
         {
-            if (chest.mutex.IsLocked())
+            if (mutex.IsLocked())
             {
                 onCompleted(false, "箱子正被队友占用");
                 return;
@@ -117,7 +118,7 @@ public static class RemoteGiftExtractor
             return;
         }
 
-        // 3. 多人联机客机：仅允许提取当前所在地图的箱子，通过 NetMutex 向房主申请锁后执行
+        // 3. 多人联机客机：仅允许提取当前所在地图的箱子，通过 GetMutex()（兼容普通箱与祝尼魔箱全局锁）向房主申请锁后执行
         bool isSameLoc = gift.SourceLocationRef is GameLocation srcLoc
             && ReferenceEquals(srcLoc, Game1.currentLocation);
         if (!CanExtractInMultiplayerMode(true, false, isSameLoc, out string mpErr))
@@ -126,13 +127,13 @@ public static class RemoteGiftExtractor
             return;
         }
 
-        if (chest.mutex.IsLocked())
+        if (mutex.IsLocked())
         {
             onCompleted(false, "箱子正被队友占用");
             return;
         }
 
-        chest.mutex.RequestLock(
+        mutex.RequestLock(
             acquired: () =>
             {
                 (bool ok, string msg) res;
@@ -142,7 +143,7 @@ public static class RemoteGiftExtractor
                 }
                 finally
                 {
-                    chest.mutex.ReleaseLock();
+                    mutex.ReleaseLock();
                 }
 
                 onCompleted(res.ok, res.msg);
@@ -173,7 +174,7 @@ public static class RemoteGiftExtractor
             sourceItem.Stack -= 1;
             if (sourceItem.Stack <= 0)
                 items[idx] = null;
-            chest.clearNulls();
+            items.RemoveEmptySlots();
 
             // 若玩家原本空手，尝试自动切到刚放进快捷栏的那一格，关手机即可直接递给 NPC
             if (wasEmptyHanded)
@@ -297,7 +298,7 @@ public static class RemoteGiftExtractor
                     break;
                 if (stackRef.SourceChestRef is not Chest chest || stackRef.SourceItemRef is not Item sourceItem)
                     continue;
-                if (Game1.IsMultiplayer && chest.mutex.IsLocked())
+                if (Game1.IsMultiplayer && chest.GetMutex().IsLocked())
                 {
                     lockCount++;
                     continue;
@@ -348,13 +349,14 @@ public static class RemoteGiftExtractor
             return;
         }
 
-        if (chest.mutex.IsLocked())
+        var mutex = chest.GetMutex();
+        if (mutex.IsLocked())
         {
             done(gotAny, false, true);
             return;
         }
 
-        chest.mutex.RequestLock(
+        mutex.RequestLock(
             acquired: () =>
             {
                 int taken = 0;
@@ -365,7 +367,7 @@ public static class RemoteGiftExtractor
                 }
                 finally
                 {
-                    chest.mutex.ReleaseLock();
+                    mutex.ReleaseLock();
                 }
 
                 if (full)
@@ -377,6 +379,17 @@ public static class RemoteGiftExtractor
                 ProcessFarmhandStack(stacks, stackIdx + 1, remaining - taken, gotAny || taken > 0, done);
             },
             failed: () => done(gotAny, false, true));
+    }
+
+    /// <summary>
+    /// 计算 addItemToInventory 后的真实入包数量（防止背包无空位但存在接近 999 堆叠时部分放入导致漏扣原箱/刷物）。
+    /// </summary>
+    public static int ComputeActuallyAddedCount(int requestedTake, int remainingStackAfterAdd)
+    {
+        if (requestedTake <= 0)
+            return 0;
+        int rem = Math.Clamp(remainingStackAfterAdd, 0, requestedTake);
+        return requestedTake - rem;
     }
 
     private static int ExecuteAtomicStackExtract(Chest chest, Item sourceItem, int maxTake, out bool backpackFull)
@@ -396,17 +409,22 @@ public static class RemoteGiftExtractor
             Item extracted = sourceItem.getOne();
             extracted.Stack = take;
 
-            if (!Game1.player.addItemToInventoryBool(extracted))
+            Item? remaining = Game1.player.addItemToInventory(extracted);
+            int actuallyAdded = ComputeActuallyAddedCount(take, remaining?.Stack ?? 0);
+            if (actuallyAdded <= 0)
             {
                 backpackFull = true;
                 return 0;
             }
 
-            sourceItem.Stack -= take;
+            sourceItem.Stack -= actuallyAdded;
             if (sourceItem.Stack <= 0)
                 items[idx] = null;
-            chest.clearNulls();
-            return take;
+            items.RemoveEmptySlots();
+
+            if (actuallyAdded < take)
+                backpackFull = true;
+            return actuallyAdded;
         }
         catch
         {

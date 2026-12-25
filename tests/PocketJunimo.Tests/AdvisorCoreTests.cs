@@ -689,7 +689,6 @@ public sealed class AdvisorCoreTests
 
         // 构造 7x5 简化杂货店：x=0..2 大厅(入口在 1,4)，x=3 为墙(仅 3,2 是卧室门)，x=4..6 为阿比盖尔卧室
         var walkable = new bool[7, 5];
-        var locked = new bool[7, 5];
         for (int x = 0; x < 7; x++)
         {
             for (int y = 0; y < 5; y++)
@@ -699,15 +698,25 @@ public sealed class AdvisorCoreTests
                 walkable[x, y] = true;
             }
         }
-        locked[3, 2] = true; // Door Abigail 锁着
 
         var entries = new[] { (1, 4) };
-        Assert.False(IndoorBedroomReachability.IsTileBehindLockedDoor(walkable, locked, entries, 1, 2)); // 大厅可达
-        Assert.True(IndoorBedroomReachability.IsTileBehindLockedDoor(walkable, locked, entries, 5, 2));  // 卧室被锁门隔离
+        var lockedReach = new IndoorBedroomReachability.PrecomputedMapReachability(
+            walkable,
+            new[] { new BedroomDoorSpec(3, 2, new[] { "Abigail" }, "阿比盖尔卧室", IsLocked: true) },
+            entries);
+        Assert.Null(lockedReach.GetBedroomInfo(1, 2)); // 大厅可达
+        var lockedBedroom = lockedReach.GetBedroomInfo(5, 2);
+        Assert.NotNull(lockedBedroom);
+        Assert.True(lockedBedroom!.IsLocked);          // 卧室被锁门隔离
 
-        // 满2心解锁后，卧室变为可达
-        locked[3, 2] = false;
-        Assert.False(IndoorBedroomReachability.IsTileBehindLockedDoor(walkable, locked, entries, 5, 2));
+        // 满2心解锁后，卧室变为可进
+        var unlockedReach = new IndoorBedroomReachability.PrecomputedMapReachability(
+            walkable,
+            new[] { new BedroomDoorSpec(3, 2, new[] { "Abigail" }, "阿比盖尔卧室", IsLocked: false) },
+            entries);
+        var unlockedBedroom = unlockedReach.GetBedroomInfo(5, 2);
+        Assert.NotNull(unlockedBedroom);
+        Assert.False(unlockedBedroom!.IsLocked);
     }
 
     [Fact]
@@ -739,21 +748,18 @@ public sealed class AdvisorCoreTests
 
         // 大厅返回 null
         Assert.Null(reach.GetBedroomInfo(5, 4));
-        Assert.False(reach.IsBehindLockedDoor(5, 4));
 
         // 阿比盖尔自己的卧室：识别出归属且未上锁
         var abiRoom = reach.GetBedroomInfo(1, 1);
         Assert.NotNull(abiRoom);
         Assert.Equal("阿比盖尔卧室", abiRoom!.OwnerDisplayLabel);
         Assert.False(abiRoom.IsLocked);
-        Assert.False(reach.IsBehindLockedDoor(1, 1));
 
         // 皮埃尔/卡洛琳卧室（含床铺家具格）：识别出归属且已上锁
         var pierreRoom = reach.GetBedroomInfo(8, 1);
         Assert.NotNull(pierreRoom);
         Assert.Equal("皮埃尔/卡洛琳卧室", pierreRoom!.OwnerDisplayLabel);
         Assert.True(pierreRoom.IsLocked);
-        Assert.True(reach.IsBehindLockedDoor(8, 1));
 
         var pierreBed = reach.GetBedroomInfo(9, 1);
         Assert.NotNull(pierreBed);
